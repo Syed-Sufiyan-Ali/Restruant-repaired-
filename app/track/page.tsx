@@ -18,32 +18,11 @@ import {
   RefreshCw,
   XCircle,
 } from "lucide-react";
-import { getToken } from "@/lib/auth/auth-storage";
-
-interface TrackOrderItem {
-  id: string;
-  menuItem?: { name: string };
-  name?: string;
-  size?: { label: string } | string | null;
-  quantity: number;
-  totalPrice: number | string;
-}
-
-interface TrackOrder {
-  id: string;
-  orderNumber?: string;
-  status: string;
-  subtotal?: number | string;
-  deliveryFee?: number | string;
-  taxAmount?: number | string;
-  totalAmount?: number | string;
-  total?: number;
-  estimatedTime: string;
-  paymentMethod: string;
-  address?: { addressLine1?: string; street?: string; area?: string; city?: string } | string | null;
-  phone?: string | null;
-  items: TrackOrderItem[];
-}
+import {
+  fetchOrderTracking,
+  subscribeOrderTracking,
+  type OrderTrackingRecord,
+} from "@/lib/firebase/storefront-service";
 
 const steps = [
   { key: "confirmed", label: "Order Confirmed", desc: "We've received your order!", icon: CheckCircle2 },
@@ -73,82 +52,58 @@ function TrackContent() {
   }
   const lookupInput = lookupDraft ?? orderNumber;
 
-  const [order, setOrder] = useState<TrackOrder | null>(null);
+  const [order, setOrder] = useState<OrderTrackingRecord | null>(null);
   const [fetchedFor, setFetchedFor] = useState<string>("");
   const [refreshing, setRefreshing] = useState(false);
   const [notFoundError, setNotFoundError] = useState("");
 
-  const fetchOrderStatus = useCallback(async (targetOrder: string): Promise<{ order: TrackOrder | null; error: string }> => {
-    try {
-      const token = getToken();
-      const endpoint = token
-        ? `/api/orders/${encodeURIComponent(targetOrder)}`
-        : `/api/guest-orders/${encodeURIComponent(targetOrder)}`;
-
-      let res = await fetch(endpoint, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-
-      if (!res.ok && token) {
-        res = await fetch(`/api/guest-orders/${encodeURIComponent(targetOrder)}`);
-      }
-
-      const json = await res.json();
-      if (json.success && json.data) {
-        return { order: json.data, error: "" };
-      }
-      return {
-        order: null,
-        error: json.message || "We couldn't find an order with that number.",
-      };
-    } catch {
-      return { order: null, error: "Unable to check order status right now." };
-    }
-  }, []);
-
   const loadOrder = useCallback(async () => {
     if (!orderNumber) return;
     setRefreshing(true);
-    const result = await fetchOrderStatus(orderNumber);
-    setOrder(result.order);
-    setNotFoundError(result.error);
-    setFetchedFor(orderNumber);
-    setRefreshing(false);
-  }, [orderNumber, fetchOrderStatus]);
+    try {
+      const result = await fetchOrderTracking(orderNumber);
+      setOrder(result);
+      setNotFoundError(result ? "" : "We couldn't find an order with that number.");
+      setFetchedFor(orderNumber);
+    } catch {
+      setOrder(null);
+      setNotFoundError("Unable to check order status right now.");
+      setFetchedFor(orderNumber);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [orderNumber]);
 
   useEffect(() => {
     if (!orderNumber) return;
     let active = true;
-    fetchOrderStatus(orderNumber).then((result) => {
-      if (!active) return;
-      setOrder(result.order);
-      setNotFoundError(result.error);
-      setFetchedFor(orderNumber);
-    });
+    const unsubscribe = subscribeOrderTracking(
+      orderNumber,
+      (tracking) => {
+        if (!active) return;
+        setOrder(tracking);
+        setNotFoundError(tracking ? "" : "We couldn't find an order with that number.");
+        setFetchedFor(orderNumber);
+      },
+      () => {
+        if (!active) return;
+        setOrder(null);
+        setNotFoundError("Unable to check order status right now.");
+        setFetchedFor(orderNumber);
+      }
+    );
+
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, [orderNumber, fetchOrderStatus]);
-
-  useEffect(() => {
-    if (!orderNumber || !order) return;
-    const statusNorm = order.status.toLowerCase();
-    if (statusNorm === "delivered" || statusNorm === "cancelled") return;
-    const timer = setInterval(() => {
-      fetchOrderStatus(orderNumber).then((result) => {
-        setOrder(result.order);
-        setNotFoundError(result.error);
-        setFetchedFor(orderNumber);
-      });
-    }, 15000);
-    return () => clearInterval(timer);
-  }, [orderNumber, order, fetchOrderStatus]);
+  }, [orderNumber]);
 
   const loading = refreshing || (Boolean(orderNumber) && fetchedFor !== orderNumber);
 
   function handleLookupSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = lookupInput.trim().replace(/^#/, "");
+    const cleaned = lookupInput.trim().replace(/^#/, "").toUpperCase();
     if (!cleaned) return;
     setLookupDraft(null);
     router.push(`/track?order=${encodeURIComponent(cleaned)}`);
@@ -159,20 +114,12 @@ function TrackContent() {
   const isCancelled = normalizedStatus === "cancelled";
   const currentStep = statusIndex[normalizedStatus] ?? 0;
 
-  const displayAddress =
-    typeof order?.address === "string"
-      ? order.address
-      : order?.address?.addressLine1 ??
-        (order?.address?.street
-          ? `${order.address.street}, ${order.address.area ?? ""}, ${order.address.city ?? ""}`
-          : "No address provided");
-
-  const displayTotal = Number(order?.totalAmount ?? order?.total ?? 0);
+  const displayAddress = order?.address || "Sukkur Delivery";
+  const displayTotal = Number(order?.totalAmount ?? 0);
 
   return (
     <div className="min-h-screen bg-gray-50 pt-24 pb-16">
       <div className="max-w-2xl mx-auto px-4 sm:px-6">
-        {/* Order Lookup Bar */}
         <form
           onSubmit={handleLookupSubmit}
           className="bg-white rounded-2xl p-2.5 shadow-sm border border-gray-100 flex gap-2 mb-8"
@@ -363,9 +310,8 @@ function TrackContent() {
                   <MapPin size={18} className="text-red-500" />
                 </div>
                 <div>
-                  <p className="text-xs text-gray-400 font-semibold uppercase tracking-widest mb-1">Delivering To</p>
+                  <p className="text-xs text-gray-400 font-semibold uppercase tracking-widest mb-1">Delivery Zone</p>
                   <p className="font-semibold text-gray-900 text-sm">{displayAddress}</p>
-                  {order.phone && <p className="text-gray-400 text-xs mt-0.5">{order.phone}</p>}
                 </div>
               </div>
             </motion.div>
@@ -373,25 +319,22 @@ function TrackContent() {
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }} className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100 mb-5">
               <h3 className="font-bold text-gray-900 mb-4">Items Ordered</h3>
               <div className="space-y-3">
-                {order.items.map((item) => {
-                  const sizeLabel = typeof item.size === "string" ? item.size : item.size?.label;
-                  return (
-                    <div key={item.id} className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <span className="w-7 h-7 bg-red-100 text-red-600 text-xs font-black rounded-lg flex items-center justify-center">
-                          {item.quantity}×
-                        </span>
-                        <div>
-                          <p className="text-sm font-semibold text-gray-900">{item.menuItem?.name ?? item.name}</p>
-                          {sizeLabel && <p className="text-xs text-gray-400">{sizeLabel}</p>}
-                        </div>
-                      </div>
-                      <span className="text-sm font-bold text-gray-900 tabular-nums">
-                        Rs. {Number(item.totalPrice).toLocaleString()}
+                {order.items.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="w-7 h-7 bg-red-100 text-red-600 text-xs font-black rounded-lg flex items-center justify-center">
+                        {item.quantity}×
                       </span>
+                      <div>
+                        <p className="text-sm font-semibold text-gray-900">{item.menuItem?.name ?? item.name}</p>
+                        {item.size && <p className="text-xs text-gray-400">{item.size}</p>}
+                      </div>
                     </div>
-                  );
-                })}
+                    <span className="text-sm font-bold text-gray-900 tabular-nums">
+                      Rs. {Number(item.totalPrice).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
               </div>
             </motion.div>
 

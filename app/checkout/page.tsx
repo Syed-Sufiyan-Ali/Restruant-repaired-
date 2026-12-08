@@ -19,10 +19,17 @@ import {
   Store,
   Truck,
 } from "lucide-react";
-import { getToken } from "@/lib/auth/auth-storage";
 import { useAuth } from "@/lib/auth/useAuth";
 import { useCartStore } from "@/store/cartStore";
 import { useCart } from "@/lib/cart/cart-context";
+import {
+  fetchUserAddresses,
+  placeOrderFirestore,
+  validateCouponCode,
+  type SavedAddressItem,
+  type ValidatedCouponResult,
+} from "@/lib/firebase/storefront-service";
+import EmailVerificationBanner from "@/components/common/EmailVerificationBanner";
 
 type PM = "cod" | "jazzcash" | "easypaisa";
 
@@ -56,54 +63,18 @@ const payOpts = [
   },
 ];
 
-interface SavedAddress {
-  id: string;
-  label: string;
-  street: string;
-  area: string;
-  city: string;
-  isDefault: boolean;
-}
-
-interface ValidatedCoupon {
-  code: string;
-  type: "PERCENTAGE" | "FLAT";
-  value: number;
-  minOrderAmount: number;
-}
-
-interface CheckoutAddon {
-  price?: number | string;
-  addon?: { price: number | string };
-}
-
-interface CheckoutLineItem {
-  id: string;
-  image?: string;
-  name?: string;
-  quantity: number;
-  totalPrice?: number;
-  size?: { label?: string; priceAddon?: number | string } | string | null;
-  menuItem?: {
-    name?: string;
-    basePrice?: number | string;
-    images?: { url: string }[];
-  };
-  addons?: CheckoutAddon[];
-}
-
 export default function CheckoutPage() {
   const router = useRouter();
   const { user } = useAuth();
-  const { cart, refreshCart } = useCart();
-  const { items: guestItems, totalPrice, clearCart } = useCartStore();
+  const { cart, clearAllCart } = useCart();
+  const { items: localItems, totalPrice } = useCartStore();
 
-  const items = (cart?.items ?? guestItems) as CheckoutLineItem[];
+  const items = cart?.items ?? localItems;
   const subtotal = cart?.subtotal ?? totalPrice();
   const deliveryFee = cart?.deliveryFee ?? 0;
 
   const [orderType, setOrderType] = useState<"DELIVERY" | "PICKUP">("DELIVERY");
-  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddressItem[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>("");
 
   const [form, setForm] = useState<{
@@ -117,35 +88,30 @@ export default function CheckoutPage() {
 
   const [payment, setPayment] = useState<PM>("cod");
   const [promoCode, setPromoCode] = useState("");
-  const [appliedCoupon, setAppliedCoupon] = useState<ValidatedCoupon | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<ValidatedCouponResult | null>(null);
   const [promoLoading, setPromoLoading] = useState(false);
   const [promoError, setPromoError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
   const [placing, setPlacing] = useState(false);
 
+  const visibleAddresses = user?.id && user.emailVerified ? savedAddresses : [];
+
   useEffect(() => {
-    if (!user) return;
-    const token = getToken();
-    if (!token) return;
+    if (!user?.id || !user.emailVerified) return;
     let active = true;
-    fetch("/api/addresses", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => r.json())
-      .then((json) => {
+    fetchUserAddresses(user.id)
+      .then((list) => {
         if (!active) return;
-        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-          setSavedAddresses(json.data);
-          const def = json.data.find((a: SavedAddress) => a.isDefault) ?? json.data[0];
-          if (def) setSelectedAddressId(def.id);
-        }
+        setSavedAddresses(list);
+        const def = list.find((a) => a.isDefault) ?? list[0];
+        if (def) setSelectedAddressId(def.id);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user?.id, user?.emailVerified]);
 
   const effectiveDeliveryFee = orderType === "PICKUP" ? 0 : deliveryFee;
   const discount = appliedCoupon
@@ -165,31 +131,20 @@ export default function CheckoutPage() {
     setPromoLoading(true);
     setPromoError("");
     try {
-      const res = await fetch("/api/cart/coupon", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: promoCode.trim() }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
+      const res = await validateCouponCode(promoCode.trim());
+      if (!res.success || !res.coupon) {
         setAppliedCoupon(null);
-        setPromoError(json.message || "Invalid or expired promo code.");
+        setPromoError(res.message || "Invalid or expired promo code.");
         return;
       }
-      const c: ValidatedCoupon = {
-        code: json.data.code,
-        type: json.data.type,
-        value: Number(json.data.value),
-        minOrderAmount: Number(json.data.minOrderAmount ?? 0),
-      };
-      if (subtotal < c.minOrderAmount) {
+      if (subtotal < res.coupon.minOrderAmount) {
         setAppliedCoupon(null);
         setPromoError(
-          `Minimum order of Rs. ${c.minOrderAmount.toLocaleString()} required for ${c.code}.`
+          `Minimum order of Rs. ${res.coupon.minOrderAmount.toLocaleString()} required for ${res.coupon.code}.`
         );
         return;
       }
-      setAppliedCoupon(c);
+      setAppliedCoupon(res.coupon);
       setPromoError("");
     } catch {
       setPromoError("Unable to validate coupon right now.");
@@ -216,14 +171,16 @@ export default function CheckoutPage() {
 
   const placeOrderHandler = async () => {
     if (!validate()) return;
+    if (user && !user.emailVerified) {
+      setSubmitError("Please verify your email address above before placing a signed-in order.");
+      return;
+    }
+
     setPlacing(true);
     setSubmitError("");
 
-    const token = getToken();
-    const endpoint = token ? "/api/orders" : "/api/guest-orders";
     const cleanPhone = resolvedPhone.replace(/[\s-]/g, "");
-
-    const pickedAddress = savedAddresses.find((a) => a.id === selectedAddressId);
+    const pickedAddress = visibleAddresses.find((a) => a.id === selectedAddressId) ?? null;
     const resolvedGuestAddress =
       orderType === "PICKUP"
         ? "Pickup at Pizza Town, Military Road, Sukkur"
@@ -232,40 +189,30 @@ export default function CheckoutPage() {
         : form.address.trim();
 
     try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          guestName: resolvedName.trim(),
-          guestPhone: cleanPhone,
-          guestAddress: resolvedGuestAddress,
-          ...(selectedAddressId && orderType === "DELIVERY" && token
-            ? { addressId: selectedAddressId }
-            : {}),
-          type: orderType,
-          paymentMethod: payment,
-          couponCode: appliedCoupon?.code,
-          note: form.note.trim() || undefined,
-          ...(token ? {} : { items }),
-        }),
+      const { orderNumber } = await placeOrderFirestore({
+        guestName: resolvedName.trim(),
+        guestPhone: cleanPhone,
+        guestAddress: resolvedGuestAddress,
+        addressObj: orderType === "DELIVERY" ? pickedAddress : null,
+        type: orderType,
+        paymentMethod: payment,
+        coupon: appliedCoupon,
+        note: form.note.trim() || undefined,
+        items,
+        subtotal,
+        discountAmount: discount,
+        deliveryFee: effectiveDeliveryFee,
+        taxAmount: 0,
+        totalAmount: finalTotal,
       });
 
-      const json = await res.json();
-      if (!res.ok) {
-        setSubmitError(json.message || "Failed to place order. Please review your details.");
-        setPlacing(false);
-        return;
-      }
-
-      clearCart();
-      await refreshCart();
+      await clearAllCart();
       setPlacing(false);
-      router.push(`/track?order=${json.data.orderNumber}`);
-    } catch {
-      setSubmitError("Network error while placing order. Please try again.");
+      router.push(`/track?order=${encodeURIComponent(orderNumber)}`);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to place order. Please review your details."
+      );
       setPlacing(false);
     }
   };
@@ -298,9 +245,10 @@ export default function CheckoutPage() {
           <p className="text-gray-400 mt-1">Complete your order below</p>
         </motion.div>
 
+        <EmailVerificationBanner contextLabel="complete checkout using your signed-in account" />
+
         <div className="grid lg:grid-cols-5 gap-8">
           <div className="lg:col-span-3 space-y-6">
-            {/* Order Type */}
             <div className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100">
               <h2 className="font-bold text-gray-900 text-lg mb-4">Fulfillment Method</h2>
               <div className="grid grid-cols-2 gap-3">
@@ -337,7 +285,6 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            {/* Customer Details */}
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100">
               <h2 className="font-bold text-gray-900 text-lg mb-5 flex items-center gap-2">
                 <MapPin size={20} className="text-red-500" />
@@ -377,13 +324,13 @@ export default function CheckoutPage() {
                   {errors.phone && <p className="text-red-500 text-xs mt-1">{errors.phone}</p>}
                 </div>
 
-                {orderType === "DELIVERY" && savedAddresses.length > 0 && (
+                {orderType === "DELIVERY" && visibleAddresses.length > 0 && (
                   <div>
                     <label className="text-sm font-semibold text-gray-700 mb-2 block">
                       Saved Addresses
                     </label>
                     <div className="grid sm:grid-cols-2 gap-2.5 mb-2">
-                      {savedAddresses.map((addr) => (
+                      {visibleAddresses.map((addr) => (
                         <button
                           key={addr.id}
                           type="button"
@@ -449,7 +396,6 @@ export default function CheckoutPage() {
               </div>
             </motion.div>
 
-            {/* Payment Method */}
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100">
               <h2 className="font-bold text-gray-900 text-lg mb-5 flex items-center gap-2">
                 <CreditCard size={20} className="text-red-500" />
@@ -504,28 +450,17 @@ export default function CheckoutPage() {
               </h2>
               <div className="space-y-3 mb-5 max-h-56 overflow-y-auto pr-1">
                 {items.map((item) => {
-                  const image = item.image ?? item.menuItem?.images?.[0]?.url ?? "/placeholder.png";
-                  const name = item.name ?? item.menuItem?.name ?? "Item";
-                  const size =
-                    (typeof item.size === "string" ? item.size : item.size?.label) ?? "Standard";
-                  const sizeAddon = typeof item.size === "object" ? item.size?.priceAddon : 0;
-                  const price =
-                    item.totalPrice ??
-                    (Number(item.menuItem?.basePrice ?? 0) +
-                      Number(sizeAddon ?? 0) +
-                      (item.addons?.reduce(
-                        (sum, a) => sum + Number(a.addon?.price ?? a.price ?? 0),
-                        0
-                      ) ?? 0)) *
-                      item.quantity;
+                  const image = item.image || "/placeholder.png";
+                  const size = item.size || "Standard";
+                  const price = Number(item.totalPrice ?? 0);
 
                   return (
                     <div key={item.id} className="flex gap-3">
                       <div className="relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0">
-                        <Image src={image} alt={name} fill className="object-cover" />
+                        <Image src={image} alt={item.name} fill className="object-cover" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-gray-900 text-sm truncate">{name}</p>
+                        <p className="font-semibold text-gray-900 text-sm truncate">{item.name}</p>
                         <p className="text-xs text-gray-400">
                           {size} × {item.quantity}
                         </p>

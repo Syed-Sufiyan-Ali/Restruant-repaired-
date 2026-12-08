@@ -4,11 +4,13 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, KeyRound, Lock } from "lucide-react";
+import { useAuth } from "@/lib/auth/useAuth";
 
 export default function ResetPasswordForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const token = searchParams.get("token") ?? "";
+  const { confirmResetPassword } = useAuth();
+  const oobCode = searchParams.get("oobCode") ?? searchParams.get("token") ?? "";
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -21,8 +23,8 @@ export default function ResetPasswordForm() {
     setError("");
     setSuccess("");
 
-    if (!token) {
-      setError("Reset token is missing or invalid. Please request a new link.");
+    if (!oobCode) {
+      setError("Reset code is missing or invalid. Please request a new link.");
       return;
     }
     if (password.length < 8 || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
@@ -36,20 +38,13 @@ export default function ResetPasswordForm() {
 
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/reset-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.message || "Reset link is invalid or expired.");
-      } else {
-        setSuccess(json.message || "Password reset successfully!");
-        setTimeout(() => router.push("/login"), 1800);
-      }
-    } catch {
-      setError("Network error. Please try again.");
+      await confirmResetPassword(oobCode, password);
+      setSuccess("Password reset successfully!");
+      setTimeout(() => router.push("/login"), 1800);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Reset link is invalid or expired."
+      );
     } finally {
       setLoading(false);
     }
@@ -67,10 +62,10 @@ export default function ResetPasswordForm() {
         </p>
       </div>
 
-      {!token ? (
+      {!oobCode ? (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-center space-y-3">
           <p className="text-sm font-semibold text-red-700">
-            No reset token found in this URL.
+            No reset code found in this URL.
           </p>
           <Link
             href="/forgot-password"
@@ -101,7 +96,7 @@ export default function ResetPasswordForm() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 text-sm focus:border-red-500 outline-none"
+                className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 text-sm focus:border-red-500 outline-none text-gray-900"
                 placeholder="At least 8 chars, 1 uppercase, 1 number"
               />
             </div>
@@ -121,7 +116,7 @@ export default function ResetPasswordForm() {
                 required
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 text-sm focus:border-red-500 outline-none"
+                className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 text-sm focus:border-red-500 outline-none text-gray-900"
                 placeholder="Re-enter password"
               />
             </div>

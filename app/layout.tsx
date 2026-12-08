@@ -1,3 +1,4 @@
+import { FirebaseErrorBoundary } from "@/components/common/FirebaseErrorBoundary";
 import { CartProvider } from "@/lib/cart/cart-context";
 import { AuthProvider } from "@/lib/auth/auth-context";
 import type { Metadata } from "next";
@@ -20,13 +21,15 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="bg-gray-50 antialiased" suppressHydrationWarning>
-        <AuthProvider>
-          <CartProvider>
-            <LayoutContent>
-              {children}
-            </LayoutContent>
-          </CartProvider>
-        </AuthProvider>
+        <FirebaseErrorBoundary>
+          <AuthProvider>
+            <CartProvider>
+              <LayoutContent>
+                {children}
+              </LayoutContent>
+            </CartProvider>
+          </AuthProvider>
+        </FirebaseErrorBoundary>
       </body>
     </html>
   );

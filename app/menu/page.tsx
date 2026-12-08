@@ -4,38 +4,14 @@ import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { categories as fallbackCategories, products as fallbackProducts } from "@/lib/data";
+import {
+  fetchPublicCategories,
+  fetchPublicMenuItems,
+} from "@/lib/firebase/storefront-service";
 import { Product } from "@/types";
 import ProductCard from "@/components/ui/ProductCard";
 import ProductModal from "@/components/modals/ProductModal";
 import { ProductCardSkeleton } from "@/components/ui/Skeletons";
-
-const categoryIcons: Record<string, string> = {
-  pizza: "🍕",
-  burgers: "🍔",
-  deals: "🔥",
-  sides: "🍟",
-  drinks: "🥤",
-};
-
-interface ApiMenuItem {
-  id: string;
-  name: string;
-  description?: string | null;
-  basePrice: number | string;
-  tag?: Product["tag"] | null;
-  category?: { slug: string } | null;
-  images?: { url: string }[];
-  sizes?: { id: string; label: string; priceAddon: number | string; serves?: string | null }[];
-  addons?: { id: string; label: string; price: number | string }[];
-  ingredients?: { name: string }[];
-}
-
-interface ApiCategory {
-  slug: string;
-  name: string;
-  description?: string | null;
-  imageUrl?: string | null;
-}
 
 function MenuContent() {
   const searchParams = useSearchParams();
@@ -56,61 +32,27 @@ function MenuContent() {
   const [menuCategories, setMenuCategories] = useState(fallbackCategories);
 
   useEffect(() => {
+    let active = true;
     async function loadProducts() {
       try {
-        const [res, catRes] = await Promise.all([
-          fetch("/api/menu/items"),
-          fetch("/api/menu/categories"),
+        const [items, cats] = await Promise.all([
+          fetchPublicMenuItems(),
+          fetchPublicCategories(),
         ]);
-        const json = await res.json();
-
-        if (json.success && Array.isArray(json.data?.items) && json.data.items.length > 0) {
-          const mappedProducts: Product[] = (json.data.items as ApiMenuItem[]).map((item) => ({
-            id: item.id,
-            name: item.name,
-            description: item.description ?? "",
-            image: item.images?.[0]?.url || "/placeholder.png",
-            basePrice: Number(item.basePrice),
-            category: item.category?.slug ?? "pizza",
-            tag: item.tag ?? undefined,
-            sizes: (item.sizes ?? []).map((size) => ({
-              id: size.id,
-              label: size.label,
-              price: Number(size.priceAddon),
-              serves: size.serves ?? "",
-            })),
-            extras: (item.addons ?? []).map((addon) => ({
-              id: addon.id,
-              label: addon.label,
-              price: Number(addon.price),
-            })),
-            ingredients: (item.ingredients ?? []).map((i) => i.name),
-          }));
-          setProducts(mappedProducts);
-        } else {
-          setProducts(fallbackProducts);
-        }
-
-        const catJson = await catRes.json();
-        if (catJson.success && Array.isArray(catJson.data) && catJson.data.length > 0) {
-          setMenuCategories(
-            (catJson.data as ApiCategory[]).map((cat) => ({
-              id: cat.slug,
-              name: cat.name,
-              icon: categoryIcons[cat.slug] || "🍽️",
-              description: cat.description ?? "",
-              image: cat.imageUrl ?? "",
-            }))
-          );
-        }
+        if (!active) return;
+        setProducts(items.length > 0 ? items : fallbackProducts);
+        if (cats.length > 0) setMenuCategories(cats);
       } catch {
-        setProducts(fallbackProducts);
+        if (active) setProducts(fallbackProducts);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
-    loadProducts();
+    void loadProducts();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filtered = useMemo(

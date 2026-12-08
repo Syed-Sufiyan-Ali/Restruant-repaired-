@@ -1,5 +1,8 @@
-import { adminApi } from "./api";
-import type { PaginatedResult } from "./types";
+import {
+  adminDeleteReview,
+  adminFetchReviews,
+  adminUpdateReviewApproval,
+} from "@/lib/firebase/admin-service";
 
 export interface AdminReview {
   id: string;
@@ -19,20 +22,16 @@ export interface AdminReview {
   };
 }
 
-export function fetchAdminReviews(query: { page?: number; pageSize?: number; status?: string; search?: string } = {}) {
-  const params = new URLSearchParams();
-  if (query.page) params.set("page", String(query.page));
-  if (query.pageSize) params.set("pageSize", String(query.pageSize));
-  if (query.status) params.set("status", query.status);
-  if (query.search) params.set("search", query.search);
-  const qs = params.toString();
-  return adminApi.get<PaginatedResult<AdminReview>>(`/api/admin/reviews${qs ? `?${qs}` : ""}`);
+export function fetchAdminReviews(
+  query: { page?: number; pageSize?: number; status?: string; search?: string } = {}
+) {
+  return adminFetchReviews(query);
 }
 
 export function updateReviewApproval(id: string, isApproved: boolean) {
-  return adminApi.patch<AdminReview>(`/api/admin/reviews/${id}`, { isApproved });
+  return adminUpdateReviewApproval(id, isApproved);
 }
 
 export function deleteAdminReview(id: string) {
-  return adminApi.delete<null>(`/api/admin/reviews/${id}`);
+  return adminDeleteReview(id);
 }

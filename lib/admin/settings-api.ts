@@ -1,4 +1,7 @@
-import { adminApi } from "./api";
+import {
+  adminFetchStoreSettings,
+  adminUpdateStoreSettings,
+} from "@/lib/firebase/admin-service";
 
 export interface StoreSettings {
   id: string;
@@ -18,9 +21,9 @@ export interface StoreSettings {
 }
 
 export function fetchStoreSettings() {
-  return adminApi.get<StoreSettings>("/api/admin/settings");
+  return adminFetchStoreSettings();
 }
 
 export function updateStoreSettings(payload: Partial<StoreSettings>) {
-  return adminApi.patch<StoreSettings>("/api/admin/settings", payload);
+  return adminUpdateStoreSettings(payload);
 }

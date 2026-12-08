@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CheckCircle2, Send } from "lucide-react";
+import { submitContactMessage } from "@/lib/firebase/storefront-service";
 
 export default function ContactForm() {
   const [form, setForm] = useState({
@@ -21,26 +22,21 @@ export default function ContactForm() {
     setSuccess("");
     setLoading(true);
     try {
-      const res = await fetch("/api/contact", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: form.name.trim(),
-          email: form.email.trim(),
-          phone: form.phone.trim() || undefined,
-          subject: form.subject.trim(),
-          message: form.message.trim(),
-        }),
+      await submitContactMessage({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim() || undefined,
+        subject: form.subject.trim(),
+        message: form.message.trim(),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.message || "Please check all required fields and try again.");
-      } else {
-        setSuccess(json.message || "Message sent successfully. We will get back to you soon.");
-        setForm({ name: "", email: "", phone: "", subject: "", message: "" });
-      }
-    } catch {
-      setError("Network error. Please try again.");
+      setSuccess("Message sent successfully. We will get back to you soon.");
+      setForm({ name: "", email: "", phone: "", subject: "", message: "" });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Please check all required fields and try again."
+      );
     } finally {
       setLoading(false);
     }

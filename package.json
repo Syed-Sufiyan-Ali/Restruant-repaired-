@@ -14,12 +14,14 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@prisma/client": "6.16.2",
     "@types/bcryptjs": "^2.4.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/nodemailer": "^8.0.1",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.10.0",
+    "firebase": "^13.4.0",
     "framer-motion": "^12.42.2",
     "jose": "^6.2.3",
     "lucide-react": "^1.24.0",

@@ -1,4 +1,9 @@
-import { adminApi } from "./api";
+import {
+  adminCreateCoupon,
+  adminDeleteCoupon,
+  adminFetchCoupons,
+  adminUpdateCoupon,
+} from "@/lib/firebase/admin-service";
 
 export interface CouponItem {
   id: string;
@@ -25,17 +30,17 @@ export interface CouponPayload {
 }
 
 export function fetchCoupons() {
-  return adminApi.get<CouponItem[]>("/api/admin/coupons");
+  return adminFetchCoupons();
 }
 
 export function createCoupon(payload: CouponPayload) {
-  return adminApi.post<CouponItem>("/api/admin/coupons", payload);
+  return adminCreateCoupon(payload);
 }
 
 export function updateCoupon(id: string, payload: Partial<CouponPayload>) {
-  return adminApi.patch<CouponItem>(`/api/admin/coupons/${id}`, payload);
+  return adminUpdateCoupon(id, payload);
 }
 
 export function deleteCoupon(id: string) {
-  return adminApi.delete<null>(`/api/admin/coupons/${id}`);
+  return adminDeleteCoupon(id);
 }

@@ -9,45 +9,14 @@ import {
   products as fallbackProducts,
   categories as fallbackCategories,
 } from "@/lib/data";
+import {
+  fetchPublicCategories,
+  fetchPublicMenuItems,
+  fetchPublicSettings,
+} from "@/lib/firebase/storefront-service";
 import ProductCard from "@/components/ui/ProductCard";
 import ProductModal from "@/components/modals/ProductModal";
 import { Product } from "@/types";
-
-const categoryImages: Record<string, string> = {
-  pizza: "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=400&q=80",
-  burgers: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=400&q=80",
-  deals: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=400&q=80",
-  sides: "https://images.unsplash.com/photo-1630384060421-cb20d0e0649d?w=400&q=80",
-  drinks: "https://images.unsplash.com/photo-1527960471264-932f39eb5846?w=400&q=80",
-};
-
-const categoryIcons: Record<string, string> = {
-  pizza: "🍕",
-  burgers: "🍔",
-  deals: "🔥",
-  sides: "🍟",
-  drinks: "🥤",
-};
-
-interface ApiMenuItem {
-  id: string;
-  name: string;
-  description?: string | null;
-  basePrice: number | string;
-  tag?: Product["tag"] | null;
-  category?: { slug: string } | null;
-  images?: { url: string }[];
-  sizes?: { id: string; label: string; priceAddon: number | string; serves?: string | null }[];
-  addons?: { id: string; label: string; price: number | string }[];
-  ingredients?: { name: string }[];
-}
-
-interface ApiCategory {
-  slug: string;
-  name: string;
-  description?: string | null;
-  imageUrl?: string | null;
-}
 
 interface HomeCategoryCard {
   id: string;
@@ -66,62 +35,29 @@ export default function HomePage() {
   );
 
   useEffect(() => {
+    let active = true;
     async function loadData() {
       try {
-        const [itemRes, catRes, settingsRes] = await Promise.all([
-          fetch("/api/menu/items"),
-          fetch("/api/menu/categories"),
-          fetch("/api/settings"),
+        const [items, cats, settings] = await Promise.all([
+          fetchPublicMenuItems(),
+          fetchPublicCategories(),
+          fetchPublicSettings(),
         ]);
-
-        const json = await itemRes.json();
-        if (json.success && Array.isArray(json.data?.items) && json.data.items.length > 0) {
-          const mappedProducts: Product[] = (json.data.items as ApiMenuItem[]).map((item) => ({
-            id: item.id,
-            name: item.name,
-            description: item.description ?? "",
-            image: item.images?.[0]?.url || "/placeholder.png",
-            basePrice: Number(item.basePrice),
-            category: item.category?.slug ?? "pizza",
-            tag: item.tag ?? undefined,
-            sizes: (item.sizes ?? []).map((size) => ({
-              id: size.id,
-              label: size.label,
-              price: Number(size.priceAddon),
-              serves: size.serves ?? "",
-            })),
-            extras: (item.addons ?? []).map((addon) => ({
-              id: addon.id,
-              label: addon.label,
-              price: Number(addon.price),
-            })),
-            ingredients: (item.ingredients ?? []).map((i) => i.name),
-          }));
-          setProducts(mappedProducts);
-        }
-
-        const catJson = await catRes.json();
-        if (catJson.success && Array.isArray(catJson.data) && catJson.data.length > 0) {
-          const mappedCategories: HomeCategoryCard[] = (catJson.data as ApiCategory[]).map((cat) => ({
-            id: cat.slug,
-            name: cat.name,
-            description: cat.description ?? "",
-            image: cat.imageUrl || categoryImages[cat.slug] || categoryImages.pizza,
-            icon: categoryIcons[cat.slug] || "🍽️",
-          }));
-          setCategories(mappedCategories);
-        }
-
-        const settingsJson = await settingsRes.json();
-        if (settingsJson.success && settingsJson.data?.announcementBanner) {
-          setAnnouncement(settingsJson.data.announcementBanner);
+        if (!active) return;
+        if (items.length > 0) setProducts(items);
+        if (cats.length > 0) setCategories(cats);
+        if (settings.announcementBanner) {
+          setAnnouncement(settings.announcementBanner);
         }
       } catch {
         // Fallback menu data is already initialized
       }
     }
 
-    loadData();
+    void loadData();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const featured = products

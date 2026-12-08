@@ -5,18 +5,13 @@ import Link from "next/link";
 import { Calendar, Clock, MapPin, Users, Phone, CheckCircle2, Trash2 } from "lucide-react";
 import { motion } from "framer-motion";
 import { useAuth } from "@/lib/auth/useAuth";
-import { getToken } from "@/lib/auth/auth-storage";
-
-interface ReservationItem {
-  id: string;
-  name: string;
-  phone: string;
-  date: string;
-  time: string;
-  partySize: number;
-  status: string;
-  note?: string | null;
-}
+import {
+  cancelUserReservation,
+  createUserReservation,
+  fetchUserReservations,
+  type UserReservationRecord,
+} from "@/lib/firebase/storefront-service";
+import EmailVerificationBanner from "@/components/common/EmailVerificationBanner";
 
 const TIME_SLOTS = [
   "12:00", "13:00", "14:00", "15:00", "17:00",
@@ -45,31 +40,31 @@ export default function ReservationsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [reservations, setReservations] = useState<ReservationItem[]>([]);
+  const [reservations, setReservations] = useState<UserReservationRecord[]>([]);
 
   const loadReservations = useCallback(async () => {
-    const token = getToken();
-    if (!token) return;
-    const res = await fetch("/api/reservations", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const json = await res.json();
-    if (json.success) setReservations(json.data ?? []);
-  }, []);
+    if (!user?.id || !user.emailVerified) {
+      setReservations([]);
+      return;
+    }
+    try {
+      const list = await fetchUserReservations(user.id);
+      setReservations(list);
+    } catch {
+      setReservations([]);
+    }
+  }, [user]);
 
   useEffect(() => {
-    if (!user) return;
-    const token = getToken();
-    if (!token) return;
+    if (!user?.id || !user.emailVerified) return;
     let active = true;
-    fetch("/api/reservations", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => res.json())
-      .then((json) => {
-        if (active && json.success) setReservations(json.data ?? []);
+    fetchUserReservations(user.id)
+      .then((list) => {
+        if (active) setReservations(list);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setReservations([]);
+      });
     return () => {
       active = false;
     };
@@ -80,9 +75,12 @@ export default function ReservationsPage() {
     setError("");
     setSuccess("");
 
-    const token = getToken();
-    if (!token) {
+    if (!user) {
       setError("Please login to book a table.");
+      return;
+    }
+    if (!user.emailVerified) {
+      setError("Please verify your email address above before submitting a reservation.");
       return;
     }
 
@@ -95,48 +93,30 @@ export default function ReservationsPage() {
     setSubmitting(true);
     try {
       const isoDate = new Date(`${date}T00:00:00.000Z`).toISOString();
-      const res = await fetch("/api/reservations", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          name: resolvedName.trim(),
-          phone: cleanPhone,
-          date: isoDate,
-          time,
-          partySize: Number(partySize),
-          note: note.trim() || undefined,
-        }),
+      await createUserReservation({
+        name: resolvedName.trim(),
+        phone: cleanPhone,
+        date: isoDate,
+        time,
+        partySize: Number(partySize),
+        note: note.trim() || undefined,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.message || "Could not complete reservation.");
-      } else {
-        setSuccess("Table reservation requested! Our team will confirm your booking shortly.");
-        setNote("");
-        loadReservations();
-      }
-    } catch {
-      setError("Network error. Please try again.");
+      setSuccess("Table reservation requested! Our team will confirm your booking shortly.");
+      setNote("");
+      await loadReservations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not complete reservation.");
     } finally {
       setSubmitting(false);
     }
   }
 
   async function handleCancel(id: string) {
-    const token = getToken();
-    if (!token) return;
-    const res = await fetch(`/api/reservations/${id}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const json = await res.json();
-    if (res.ok) {
-      loadReservations();
-    } else {
-      setError(json.message || "Could not cancel reservation.");
+    try {
+      await cancelUserReservation(id);
+      await loadReservations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not cancel reservation.");
     }
   }
 
@@ -159,8 +139,9 @@ export default function ReservationsPage() {
           </p>
         </motion.div>
 
+        <EmailVerificationBanner contextLabel="submit and manage your table reservations" />
+
         <div className="grid lg:grid-cols-5 gap-8">
-          {/* Form */}
           <div className="lg:col-span-3 bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-gray-100">
             {!authLoading && !user ? (
               <div className="text-center py-8 space-y-4">
@@ -299,7 +280,6 @@ export default function ReservationsPage() {
             )}
           </div>
 
-          {/* Side Info & My Bookings */}
           <div className="lg:col-span-2 space-y-6">
             <div className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 space-y-3">
               <h3 className="font-black text-gray-900">Dining Information</h3>

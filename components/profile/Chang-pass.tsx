@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { KeyRound, Lock } from "lucide-react";
-import { getToken } from "@/lib/auth/auth-storage";
+import { useAuth } from "@/lib/auth/useAuth";
 
 export default function ChangePasswordForm() {
+  const { user, changeUserPassword, sendPasswordReset } = useAuth();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -22,36 +23,61 @@ export default function ChangePasswordForm() {
       return;
     }
 
-    const token = getToken();
-    if (!token) {
-      setError("Please login again to change your password.");
-      return;
-    }
-
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/change-password", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.message || "Failed to change password.");
-      } else {
-        setMessage(json.message || "Password updated successfully!");
-        setCurrentPassword("");
-        setNewPassword("");
-        setConfirmPassword("");
-      }
-    } catch {
-      setError("Network error. Please try again.");
+      await changeUserPassword(currentPassword, newPassword);
+      setMessage("Password updated successfully!");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to change password.");
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleSendResetEmail() {
+    if (!user?.email) return;
+    setError("");
+    setMessage("");
+    setLoading(true);
+    try {
+      await sendPasswordReset(user.email);
+      setMessage(`Password setup/reset email sent to ${user.email}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Unable to send reset email.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (user && user.hasPasswordProvider === false) {
+    return (
+      <div className="bg-white rounded-3xl shadow-sm p-8 border border-gray-100 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-xl bg-red-50 text-red-500 flex items-center justify-center">
+            <KeyRound size={18} />
+          </div>
+          <div>
+            <h3 className="text-xl font-black text-gray-900">Account Password</h3>
+            <p className="text-xs text-gray-400">
+              You signed in with Google. Send yourself a password email if you also want to log in with a password.
+            </p>
+          </div>
+        </div>
+        {error && <p className="text-sm text-red-500 font-medium">{error}</p>}
+        {message && <p className="text-sm text-green-600 font-semibold">{message}</p>}
+        <button
+          type="button"
+          onClick={handleSendResetEmail}
+          disabled={loading}
+          className="bg-gray-900 hover:bg-gray-800 text-white px-6 py-3 rounded-xl text-sm font-bold transition disabled:opacity-60"
+        >
+          {loading ? "Sending..." : "Send Password Setup Email"}
+        </button>
+      </div>
+    );
   }
 
   return (

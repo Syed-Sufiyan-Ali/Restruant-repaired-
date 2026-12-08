@@ -17,44 +17,24 @@ import ProfileCard from "@/components/profile/profile-card";
 import EditProfileForm from "@/components/profile/edit-profile-form";
 import ChangePasswordForm from "@/components/profile/Chang-pass";
 import LogoutButton from "@/components/profile/LogoutButton";
-import { getToken } from "@/lib/auth/auth-storage";
+import EmailVerificationBanner from "@/components/common/EmailVerificationBanner";
+import { isAdminUserRole } from "@/lib/auth/auth-context";
+import { useAuth } from "@/lib/auth/useAuth";
+import {
+  addUserAddress,
+  cancelUserOrder,
+  cancelUserReservation,
+  deleteUserAddress,
+  fetchUserAddresses,
+  fetchUserOrders,
+  fetchUserReservations,
+  setDefaultUserAddress,
+  type SavedAddressItem,
+  type UserOrderRecord,
+  type UserReservationRecord,
+} from "@/lib/firebase/storefront-service";
 
 type Tab = "profile" | "orders" | "addresses" | "reservations";
-
-interface AddressItem {
-  id: string;
-  label: string;
-  street: string;
-  area: string;
-  city: string;
-  isDefault: boolean;
-}
-
-interface OrderItem {
-  id: string;
-  orderNumber: string;
-  status: string;
-  totalAmount: number | string;
-  createdAt: string;
-  paymentMethod: string;
-  items: {
-    id: string;
-    quantity: number;
-    menuItem?: { name: string };
-    size?: { label: string } | null;
-  }[];
-}
-
-interface ReservationItem {
-  id: string;
-  name: string;
-  phone: string;
-  date: string;
-  time: string;
-  partySize: number;
-  status: string;
-  note?: string | null;
-}
 
 const STATUS_BADGE: Record<string, string> = {
   PENDING: "bg-amber-100 text-amber-700",
@@ -66,27 +46,14 @@ const STATUS_BADGE: Record<string, string> = {
   CANCELLED: "bg-red-100 text-red-700",
 };
 
-interface ProfileUser {
-  id: string;
-  name: string;
-  email: string;
-  phone?: string;
-  role: string;
-  createdAt: string;
-  totalOrders: number;
-}
-
 export default function ProfilePage() {
-  const [user, setUser] = useState<ProfileUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, loading, refreshProfile } = useAuth();
   const [tab, setTab] = useState<Tab>("profile");
 
-  // Orders
-  const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [orders, setOrders] = useState<UserOrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
 
-  // Addresses
-  const [addresses, setAddresses] = useState<AddressItem[]>([]);
+  const [addresses, setAddresses] = useState<SavedAddressItem[]>([]);
   const [addrForm, setAddrForm] = useState({
     label: "Home",
     street: "",
@@ -97,84 +64,78 @@ export default function ProfilePage() {
   const [addrMsg, setAddrMsg] = useState("");
   const [addrErr, setAddrErr] = useState("");
 
-  // Reservations
-  const [reservations, setReservations] = useState<ReservationItem[]>([]);
+  const [reservations, setReservations] = useState<UserReservationRecord[]>([]);
   const [actionNotice, setActionNotice] = useState("");
 
   const loadOrders = useCallback(async () => {
-    const token = getToken();
-    if (!token) return;
+    if (!user?.id || !user.emailVerified) {
+      setOrders([]);
+      return;
+    }
     setOrdersLoading(true);
     try {
-      const res = await fetch("/api/orders", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const json = await res.json();
-      if (json.success) setOrders(json.data.items ?? []);
+      const list = await fetchUserOrders(user.id);
+      setOrders(list);
     } finally {
       setOrdersLoading(false);
     }
-  }, []);
+  }, [user]);
 
   const loadAddresses = useCallback(async () => {
-    const token = getToken();
-    if (!token) return;
-    const res = await fetch("/api/addresses", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const json = await res.json();
-    if (json.success) setAddresses(json.data ?? []);
-  }, []);
+    if (!user?.id || !user.emailVerified) {
+      setAddresses([]);
+      return;
+    }
+    try {
+      const list = await fetchUserAddresses(user.id);
+      setAddresses(list);
+    } catch {
+      setAddresses([]);
+    }
+  }, [user]);
 
   const loadReservations = useCallback(async () => {
-    const token = getToken();
-    if (!token) return;
-    const res = await fetch("/api/reservations", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const json = await res.json();
-    if (json.success) setReservations(json.data ?? []);
-  }, []);
+    if (!user?.id || !user.emailVerified) {
+      setReservations([]);
+      return;
+    }
+    try {
+      const list = await fetchUserReservations(user.id);
+      setReservations(list);
+    } catch {
+      setReservations([]);
+    }
+  }, [user]);
 
   useEffect(() => {
-    async function loadProfile() {
-      try {
-        const token = getToken();
-        if (!token) return;
-        const res = await fetch("/api/profile", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const json = await res.json();
-        if (json.success) {
-          setUser({
-            ...json.data,
-            phone: json.data.phone ?? undefined,
-          });
-          loadOrders();
-          loadAddresses();
-          loadReservations();
-        }
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadProfile();
-  }, [loadOrders, loadAddresses, loadReservations]);
+    if (!user?.id || !user.emailVerified) return;
+    let active = true;
+    const uid = user.id;
+    Promise.all([
+      fetchUserOrders(uid),
+      fetchUserAddresses(uid),
+      fetchUserReservations(uid),
+    ])
+      .then(([ordList, addrList, resList]) => {
+        if (!active) return;
+        setOrders(ordList);
+        setAddresses(addrList);
+        setReservations(resList);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   async function handleCancelOrder(orderId: string) {
-    const token = getToken();
-    if (!token) return;
     setActionNotice("");
-    const res = await fetch(`/api/orders/${orderId}/cancel`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const json = await res.json();
-    if (res.ok) {
+    try {
+      await cancelUserOrder(orderId);
       setActionNotice("Order cancelled.");
-      loadOrders();
-    } else {
-      setActionNotice(json.message || "Could not cancel order.");
+      await loadOrders();
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : "Could not cancel order.");
     }
   }
 
@@ -182,63 +143,38 @@ export default function ProfilePage() {
     e.preventDefault();
     setAddrErr("");
     setAddrMsg("");
-    const token = getToken();
-    if (!token) return;
-    const res = await fetch("/api/addresses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(addrForm),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      setAddrErr(json.message || "Check street (min 5 chars) and area.");
-    } else {
+    if (!user?.id) return;
+    try {
+      await addUserAddress(user.id, addrForm);
       setAddrMsg("Address saved!");
       setAddrForm({ label: "Home", street: "", area: "", city: "Sukkur", isDefault: false });
-      loadAddresses();
+      await loadAddresses();
+    } catch (err) {
+      setAddrErr(
+        err instanceof Error ? err.message : "Check street (min 5 chars) and area."
+      );
     }
   }
 
   async function handleSetDefaultAddress(id: string) {
-    const token = getToken();
-    if (!token) return;
-    await fetch(`/api/addresses/${id}`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ isDefault: true }),
-    });
-    loadAddresses();
+    if (!user?.id) return;
+    await setDefaultUserAddress(user.id, id);
+    await loadAddresses();
   }
 
   async function handleDeleteAddress(id: string) {
-    const token = getToken();
-    if (!token) return;
-    await fetch(`/api/addresses/${id}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    loadAddresses();
+    if (!user?.id) return;
+    await deleteUserAddress(user.id, id);
+    await loadAddresses();
   }
 
   async function handleCancelReservation(id: string) {
-    const token = getToken();
-    if (!token) return;
-    const res = await fetch(`/api/reservations/${id}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const json = await res.json();
-    if (res.ok) {
+    try {
+      await cancelUserReservation(id);
       setActionNotice("Reservation cancelled.");
-      loadReservations();
-    } else {
-      setActionNotice(json.message || "Unable to cancel reservation.");
+      await loadReservations();
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : "Unable to cancel reservation.");
     }
   }
 
@@ -271,6 +207,16 @@ export default function ProfilePage() {
     );
   }
 
+  const profileCardUser = {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    createdAt: user.createdAt ?? new Date().toISOString(),
+    totalOrders: orders.length || user.totalOrders || 0,
+  };
+
   const tabs: { id: Tab; label: string; icon: React.ElementType; count?: number }[] = [
     { id: "profile", label: "Profile & Security", icon: UserIcon },
     { id: "orders", label: "My Orders", icon: Package, count: orders.length },
@@ -288,7 +234,7 @@ export default function ProfilePage() {
               Manage your profile, orders, delivery addresses, and table bookings
             </p>
           </div>
-          {["ADMIN", "SUPER_ADMIN", "MANAGER"].includes(user.role) && (
+          {isAdminUserRole(user) && (
             <Link
               href="/admin/dashboard"
               className="inline-flex items-center gap-2 bg-gray-900 text-white px-5 py-2.5 rounded-xl text-sm font-bold hover:bg-gray-800 whitespace-nowrap"
@@ -298,7 +244,8 @@ export default function ProfilePage() {
           )}
         </div>
 
-        {/* Tabs */}
+        <EmailVerificationBanner contextLabel="update your profile, view saved addresses, and manage orders" />
+
         <div className="flex flex-wrap gap-2 mb-8">
           {tabs.map((t) => {
             const Icon = t.icon;
@@ -341,10 +288,12 @@ export default function ProfilePage() {
 
         {tab === "profile" && (
           <div className="space-y-8">
-            <ProfileCard user={user} />
+            <ProfileCard user={profileCardUser} />
             <EditProfileForm
-              user={user}
-              onUpdated={(updatedUser) => setUser({ ...user, ...updatedUser })}
+              user={profileCardUser}
+              onUpdated={() => {
+                void refreshProfile();
+              }}
             />
             <ChangePasswordForm />
             <LogoutButton />

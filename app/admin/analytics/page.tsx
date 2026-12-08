@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Banknote, CheckCircle2, CreditCard, ShoppingBag, TrendingUp } from "lucide-react";
 
-import { adminApi } from "@/lib/admin/api";
+import { adminFetchAnalytics, type AnalyticsPayload } from "@/lib/firebase/admin-service";
 import { fetchTopSellingItems } from "@/lib/admin/dashboard-api";
 import type { LoadState, RevenuePoint, TopSellingItem } from "@/lib/admin/types";
 import { PageHeader } from "@/components/admin/common/PageHeader";
@@ -14,20 +14,6 @@ import { RevenueChart } from "@/components/admin/charts/RevenueChart";
 import { TopSellingItems } from "@/components/admin/charts/TopSellingItems";
 import { OrderStatusBadge } from "@/components/admin/common/StatusBadge";
 import { cn, formatCurrency } from "@/lib/admin/utils";
-
-interface AnalyticsPayload {
-  range: string;
-  summary: {
-    totalRevenue: number;
-    totalOrders: number;
-    avgOrderValue: number;
-    completionRate: number;
-  };
-  revenueSeries: RevenuePoint[];
-  statusBreakdown: { status: string; count: number }[];
-  paymentBreakdown: { method: string; count: number; revenue: number }[];
-  typeBreakdown: { type: string; count: number }[];
-}
 
 export default function AnalyticsPage() {
   const [range, setRange] = useState<"7d" | "30d">("7d");
@@ -45,7 +31,7 @@ export default function AnalyticsPage() {
     setTopState({ status: "loading", data: null });
 
     const [analyticsRes, topRes] = await Promise.all([
-      adminApi.get<AnalyticsPayload>(`/api/admin/analytics?range=${range}`),
+      adminFetchAnalytics(range),
       fetchTopSellingItems(8),
     ]);
 
@@ -60,7 +46,7 @@ export default function AnalyticsPage() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      adminApi.get<AnalyticsPayload>(`/api/admin/analytics?range=${range}`),
+      adminFetchAnalytics(range),
       fetchTopSellingItems(8),
     ]).then(([analyticsRes, topRes]) => {
       if (!active) return;
@@ -115,7 +101,6 @@ export default function AnalyticsPage() {
 
       {error && !loading && <ErrorState message={error} onRetry={load} />}
 
-      {/* KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatsCard
           label={`Revenue (${range})`}
@@ -143,7 +128,6 @@ export default function AnalyticsPage() {
         />
       </div>
 
-      {/* Main charts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <RevenueChart state={revenueState} />
@@ -153,7 +137,6 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      {/* Breakdowns */}
       {data && (
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <div className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-5">

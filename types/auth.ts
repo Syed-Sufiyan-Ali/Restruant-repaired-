@@ -5,11 +5,21 @@ export interface User {
   phone?: string;
   role: string;
   avatarUrl?: string | null;
+  emailVerified?: boolean;
+  createdAt?: string;
+  totalOrders?: number;
+  hasPasswordProvider?: boolean;
 }
 
 export interface AuthResponse {
   token: string;
   user: User;
+}
+
+export interface AuthActionResult {
+  success: boolean;
+  user?: User;
+  error?: string;
 }
 
 export interface AuthContextType {
@@ -18,6 +28,8 @@ export interface AuthContextType {
   loading: boolean;
 
   login: (email: string, password: string) => Promise<boolean>;
+  loginWithEmail: (email: string, password: string) => Promise<AuthActionResult>;
+  loginWithGoogle: () => Promise<AuthActionResult>;
   register: (
     name: string,
     email: string,
@@ -25,7 +37,12 @@ export interface AuthContextType {
     password: string
   ) => Promise<boolean>;
 
-  logout: () => void;
-
+  logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  resendVerificationEmail: () => Promise<{ success: boolean; message: string }>;
+  reloadVerification: () => Promise<boolean>;
+  updateUserProfile: (name: string, phone: string) => Promise<void>;
+  changeUserPassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  confirmResetPassword: (oobCode: string, newPassword: string) => Promise<void>;
 }

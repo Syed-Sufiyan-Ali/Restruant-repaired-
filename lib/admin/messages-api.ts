@@ -1,4 +1,7 @@
-import { adminApi } from "./api";
+import {
+  adminFetchContactMessages,
+  adminMarkContactRead,
+} from "@/lib/firebase/admin-service";
 
 export interface ContactMessageItem {
   id: string;
@@ -12,14 +15,9 @@ export interface ContactMessageItem {
 }
 
 export function fetchContactMessages(page = 1) {
-  return adminApi.get<{
-    messages: ContactMessageItem[];
-    total: number;
-    page: number;
-    totalPages: number;
-  }>(`/api/admin/contact?page=${page}`);
+  return adminFetchContactMessages(page);
 }
 
 export function markContactRead(id: string) {
-  return adminApi.patch<ContactMessageItem>(`/api/admin/contact/${id}`);
+  return adminMarkContactRead(id);
 }

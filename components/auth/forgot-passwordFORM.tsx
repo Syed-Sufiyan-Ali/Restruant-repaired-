@@ -3,8 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Mail, Send } from "lucide-react";
+import { useAuth } from "@/lib/auth/useAuth";
 
 export default function ForgotPasswordForm() {
+  const { sendPasswordReset } = useAuth();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -17,21 +19,16 @@ export default function ForgotPasswordForm() {
     setSentMessage("");
 
     try {
-      const res = await fetch("/api/auth/forgot-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.message || "Unable to send reset link. Please try again.");
-      } else {
-        setSentMessage(
-          json.message || "If that email exists, a password reset link has been sent."
-        );
-      }
-    } catch {
-      setError("Network error. Please try again.");
+      await sendPasswordReset(email);
+      setSentMessage(
+        "If an account exists for that email, a password reset link has been sent."
+      );
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to send reset link. Please try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -54,7 +51,7 @@ export default function ForgotPasswordForm() {
           <CheckCircle2 size={28} className="text-green-600 mx-auto" />
           <p className="text-sm font-semibold text-green-800">{sentMessage}</p>
           <p className="text-xs text-green-700">
-            Check your inbox and follow the reset link within 1 hour.
+            Check your inbox and follow the Firebase reset link.
           </p>
           <Link
             href="/login"
@@ -79,7 +76,7 @@ export default function ForgotPasswordForm() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 text-sm focus:border-red-500 outline-none"
+                className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 text-sm focus:border-red-500 outline-none text-gray-900"
                 placeholder="you@example.com"
               />
             </div>

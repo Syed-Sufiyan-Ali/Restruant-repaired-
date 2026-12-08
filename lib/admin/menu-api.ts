@@ -1,49 +1,50 @@
-import { AUTH_TOKEN_KEY } from "./constants";
-import { adminApi } from "./api";
-import type { PaginatedResult } from "./types";
-
-// ─── Types ────────────────────────────────────────────────────────────────────
+import {
+  adminCreateCategory,
+  adminCreateMenuItem,
+  adminDeleteCategory,
+  adminDeleteMenuItem,
+  adminFetchCategories,
+  adminFetchMenuItem,
+  adminFetchMenuItems,
+  adminUpdateCategory,
+  adminUpdateMenuItem,
+  adminUploadMenuItemImage,
+} from "@/lib/firebase/admin-service";
 
 export interface MenuCategory {
-      id: string;
-    name: string;
-    slug: string;
-
-    description?: string;
-
-    imageUrl?: string;
-
-    sortOrder: number;
-
-    isActive: boolean;
-
-    _count?: {
-        menuItems: number;
-    };
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  imageUrl?: string;
+  sortOrder: number;
+  isActive: boolean;
+  _count?: {
+    menuItems: number;
+  };
 }
 
 export interface MenuItemImage {
-    id: string;
-    url: string;
-    altText?: string | null;
-    isPrimary: boolean;
+  id: string;
+  url: string;
+  altText?: string | null;
+  isPrimary: boolean;
 }
 
 export interface MenuItemSize {
-    id: string;
-    label: string;
-    priceAddon: number;
-    serves?: string | null;
-    isDefault: boolean;
+  id: string;
+  label: string;
+  priceAddon: number;
+  serves?: string | null;
+  isDefault: boolean;
 }
 
 export interface MenuItemAddon {
-    id: string;
-    label: string;
-    price: number | string;
-    basePrice: number | string;
-    priceAddon: number | string;
-  
+  id: string;
+  label: string;
+  price: number | string;
+  basePrice: number | string;
+  priceAddon: number | string;
 }
 
 export interface MenuItem {
@@ -66,39 +67,23 @@ export interface MenuItem {
   ingredients?: Ingredient[];
   _count?: {
     reviews: number;
-};
+  };
 }
+
 export interface Ingredient {
-    name: string;
+  name: string;
 }
-
-
-
-// ─── Query Helpers ─────────────────────────────────────────────────────────────
 
 export interface MenuItemsQuery {
-    page?: number;
-    limit?: number;
-    search?: string;
-    category?: string;
-    featured?: boolean;
+  page?: number;
+  limit?: number;
+  search?: string;
+  category?: string;
+  featured?: boolean;
 }
-
-function buildQS(query: object): string {
-  const params = new URLSearchParams();
-  Object.entries(query).forEach(([key, value]) => {
-    if (value !== undefined && value !== null && value !== "") {
-      params.set(key, String(value));
-    }
-  });
-  const qs = params.toString();
-  return qs ? `?${qs}` : "";
-}
-
-// ─── Categories ───────────────────────────────────────────────────────────────
 
 export function fetchCategories(includeInactive = false) {
-  return adminApi.get<MenuCategory[]>(`/api/menu/categories${includeInactive ? "?all=true" : ""}`);
+  return adminFetchCategories(includeInactive);
 }
 
 export interface CategoryPayload {
@@ -110,104 +95,72 @@ export interface CategoryPayload {
 }
 
 export function createCategory(payload: CategoryPayload) {
-  return adminApi.post<MenuCategory>("/api/menu/categories", payload);
+  return adminCreateCategory(payload);
 }
 
 export function updateCategory(id: string, payload: Partial<CategoryPayload>) {
-  return adminApi.patch<MenuCategory>(`/api/menu/categories/${id}`, payload);
+  return adminUpdateCategory(id, payload);
 }
 
 export function deleteCategory(id: string) {
-  return adminApi.delete<{ id: string }>(`/api/menu/categories/${id}`);
+  return adminDeleteCategory(id);
 }
 
-// ─── Menu Items ───────────────────────────────────────────────────────────────
-
 export function fetchMenuItems(query: MenuItemsQuery = {}) {
-  return adminApi.get<PaginatedResult<MenuItem>>(`/api/menu/items${buildQS(query)}`);
+  return adminFetchMenuItems(query);
 }
 
 export function fetchMenuItem(id: string) {
-  return adminApi.get<MenuItem>(`/api/menu/items/${id}`);
+  return adminFetchMenuItem(id);
 }
 
 export interface MenuItemPayload {
-    name: string;
-
-    slug: string;
-
-    description?: string;
-
-    categoryId: string;
-
-    basePrice: number;
-
-    tag?: string;
-
-    sortOrder?: number;
-
-    isAvailable?: boolean;
-
-    isFeatured?: boolean;
-
-    sizes?: {
-        label: string;
-        priceAddon: number;
-        serves?: string;
-        isDefault?: boolean;
-    }[];
-
-    addons?: {
-        label: string;
-        price: number;
-    }[];
-
-    ingredients?: string[];
+  name: string;
+  slug: string;
+  description?: string;
+  categoryId: string;
+  basePrice: number;
+  tag?: string;
+  sortOrder?: number;
+  isAvailable?: boolean;
+  isFeatured?: boolean;
+  sizes?: {
+    label: string;
+    priceAddon: number;
+    serves?: string;
+    isDefault?: boolean;
+  }[];
+  addons?: {
+    label: string;
+    price: number;
+  }[];
+  ingredients?: string[];
 }
 
 export function createMenuItem(payload: MenuItemPayload) {
-  return adminApi.post<MenuItem>("/api/menu/items", payload);
+  return adminCreateMenuItem(payload);
 }
 
 export function updateMenuItem(id: string, payload: Partial<MenuItemPayload>) {
-  return adminApi.patch<MenuItem>(`/api/menu/items/${id}`, payload);
+  return adminUpdateMenuItem(id, payload);
 }
 
 export function deleteMenuItem(id: string) {
-  return adminApi.delete<{ id: string }>(`/api/menu/items/${id}`);
+  return adminDeleteMenuItem(id);
 }
 
 export function toggleMenuItemAvailable(id: string, isAvailable: boolean) {
-  return adminApi.patch<MenuItem>(`/api/menu/items/${id}`, { isAvailable });
+  return adminUpdateMenuItem(id, { isAvailable });
 }
 
 export function toggleMenuItemFeatured(id: string, isFeatured: boolean) {
-  return adminApi.patch<MenuItem>(`/api/menu/items/${id}`, { isFeatured });
+  return adminUpdateMenuItem(id, { isFeatured });
 }
 
-// ─── Images ───────────────────────────────────────────────────────────────────
-
-export async function uploadMenuItemImage(
+export function uploadMenuItemImage(
   itemId: string,
   file: File,
   isPrimary?: boolean
 ): Promise<{ success: boolean; data?: MenuItemImage; message?: string }> {
-  const token =
-    typeof window !== "undefined" ? window.localStorage.getItem(AUTH_TOKEN_KEY) : null;
-
-  const formData = new FormData();
-  formData.append("file", file);
-  if (isPrimary !== undefined) formData.append("isPrimary", String(isPrimary));
-
-  try {
-    const res = await fetch(`/api/menu/items/${itemId}/images`, {
-      method: "POST",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      body: formData,
-    });
-    const json = await res.json();
-    return json;
-  } catch {
-    return { success: false, message: "Image upload failed." };
-  }
+  return adminUploadMenuItemImage(itemId, file, isPrimary);
 }

@@ -1,6 +1,10 @@
-import { adminApi } from "./api";
+import {
+  adminFetchDashboardStats,
+  adminFetchRevenueChart,
+  adminFetchTopSellingItems,
+} from "@/lib/firebase/admin-service";
 import { fetchOrders } from "./orders-api";
-import type { DashboardStats, Order, RevenuePoint, TopSellingItem } from "./types";
+import type { DashboardStats, Order } from "./types";
 
 export interface DashboardPayload {
   stats: DashboardStats;
@@ -8,15 +12,15 @@ export interface DashboardPayload {
 }
 
 export function fetchDashboardStats() {
-  return adminApi.get<DashboardPayload>("/api/admin/dashboard");
+  return adminFetchDashboardStats();
 }
 
 export function fetchRevenueChart(range: "7d" | "30d" = "7d") {
-  return adminApi.get<RevenuePoint[]>(`/api/admin/revenue?range=${range}`);
+  return adminFetchRevenueChart(range);
 }
 
 export function fetchTopSellingItems(limit = 5) {
-  return adminApi.get<TopSellingItem[]>(`/api/admin/top-items?limit=${limit}`);
+  return adminFetchTopSellingItems(limit);
 }
 
 export function fetchRecentOrders(limit = 6) {
