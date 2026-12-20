@@ -10,6 +10,8 @@ import {
   BarChart3,
   Settings,
   Mail,
+  Receipt,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -33,6 +35,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard, roles: ["SUPER_ADMIN", "ADMIN", "MANAGER"] },
+  { label: "POS Billing", href: "/admin/pos", icon: Receipt, roles: ["SUPER_ADMIN", "ADMIN", "MANAGER"] },
   { label: "Orders", href: "/admin/orders", icon: ShoppingBag, roles: ["SUPER_ADMIN", "ADMIN", "MANAGER"] },
   { label: "Menu", href: "/admin/menu", icon: UtensilsCrossed, roles: ["SUPER_ADMIN", "ADMIN"] },
   { label: "Categories", href: "/admin/categories", icon: LayoutGrid, roles: ["SUPER_ADMIN", "ADMIN"] },
@@ -42,5 +45,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Customers", href: "/admin/customers", icon: Users, roles: ["SUPER_ADMIN", "ADMIN"] },
   { label: "Messages", href: "/admin/messages", icon: Mail, roles: ["SUPER_ADMIN", "ADMIN", "MANAGER"] },
   { label: "Analytics", href: "/admin/analytics", icon: BarChart3, roles: ["SUPER_ADMIN", "ADMIN"] },
+  { label: "Staff & Roles", href: "/admin/team", icon: ShieldCheck, roles: ["SUPER_ADMIN"] },
   { label: "Settings", href: "/admin/settings", icon: Settings, roles: ["SUPER_ADMIN"] },
 ];

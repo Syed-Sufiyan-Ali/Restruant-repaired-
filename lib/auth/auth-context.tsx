@@ -11,6 +11,7 @@ import {
   confirmPasswordReset,
   createUserWithEmailAndPassword,
   EmailAuthProvider,
+  linkWithCredential,
   onAuthStateChanged,
   reauthenticateWithCredential,
   sendEmailVerification,
@@ -37,6 +38,7 @@ import {
   ADMIN_ROLE_LIST,
   auth,
   db,
+  getFirebaseErrorCode,
   getReadableFirebaseError,
   googleProvider,
   handleFirestoreError,
@@ -236,8 +238,9 @@ export function AuthProvider({ children }: Props) {
   const loginWithEmail = useCallback(
     async (email: string, password: string): Promise<AuthActionResult> => {
       try {
-        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-        const idToken = await cred.user.getIdToken();
+        const normalizedEmail = email.trim().toLowerCase();
+        const cred = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+        const idToken = await cred.user.getIdToken(true);
         const resolved = await resolveUserProfile(cred.user);
         setToken(idToken);
         setUser(resolved);
@@ -245,6 +248,7 @@ export function AuthProvider({ children }: Props) {
       } catch (err) {
         return {
           success: false,
+          code: getFirebaseErrorCode(err),
           error: getReadableFirebaseError(err, "Invalid email or password."),
         };
       }
@@ -263,7 +267,7 @@ export function AuthProvider({ children }: Props) {
   const loginWithGoogle = useCallback(async (): Promise<AuthActionResult> => {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      const idToken = await cred.user.getIdToken();
+      const idToken = await cred.user.getIdToken(true);
       const resolved = await resolveUserProfile(cred.user);
       setToken(idToken);
       setUser(resolved);
@@ -271,6 +275,7 @@ export function AuthProvider({ children }: Props) {
     } catch (err) {
       return {
         success: false,
+        code: getFirebaseErrorCode(err),
         error: getReadableFirebaseError(err, "Google sign-in failed."),
       };
     }
@@ -289,14 +294,15 @@ export function AuthProvider({ children }: Props) {
         );
       }
       try {
-        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const normalizedEmail = email.trim().toLowerCase();
+        const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
         await updateProfile(cred.user, { displayName: name.trim() });
         try {
           await sendEmailVerification(cred.user);
         } catch {
           // Non-fatal if verification email rate-limited
         }
-        const idToken = await cred.user.getIdToken();
+        const idToken = await cred.user.getIdToken(true);
         const resolved = await resolveUserProfile(cred.user, phone.trim());
         setToken(idToken);
         setUser({ ...resolved, name: name.trim(), phone: phone.trim() });
@@ -395,9 +401,32 @@ export function AuthProvider({ children }: Props) {
     []
   );
 
+  const linkEmailPassword = useCallback(async (newPassword: string) => {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.email) {
+      throw new Error("Please sign in with Google first to set a password.");
+    }
+    if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      throw new Error(
+        "Password must be at least 8 characters and include 1 uppercase letter and 1 number."
+      );
+    }
+    try {
+      const cred = EmailAuthProvider.credential(fbUser.email.trim().toLowerCase(), newPassword);
+      await linkWithCredential(fbUser, cred);
+      await fbUser.reload();
+      const idToken = await fbUser.getIdToken(true);
+      const resolved = await resolveUserProfile(fbUser);
+      setToken(idToken);
+      setUser(resolved);
+    } catch (err) {
+      throw new Error(getReadableFirebaseError(err, "Failed to set password."));
+    }
+  }, []);
+
   const sendPasswordReset = useCallback(async (email: string) => {
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      await sendPasswordResetEmail(auth, email.trim().toLowerCase());
     } catch (err) {
       throw new Error(getReadableFirebaseError(err, "Unable to send password reset email."));
     }
@@ -430,6 +459,7 @@ export function AuthProvider({ children }: Props) {
         reloadVerification,
         updateUserProfile,
         changeUserPassword,
+        linkEmailPassword,
         sendPasswordReset,
         confirmResetPassword,
       }}

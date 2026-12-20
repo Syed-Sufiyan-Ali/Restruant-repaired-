@@ -95,6 +95,13 @@ export interface Order {
   coupon?: OrderCoupon | null;
   user?: OrderUser | null;
   customer?: OrderUser | null;
+  type?: string;
+  source?: string | null;
+  tableNumber?: string | null;
+  note?: string | null;
+  cashTendered?: number | null;
+  changeDue?: number | null;
+  cashierEmail?: string | null;
   createdAt: string;
   updatedAt: string;
 }

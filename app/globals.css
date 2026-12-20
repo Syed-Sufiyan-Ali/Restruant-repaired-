@@ -1,7 +1,19 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: var(--font-sans), system-ui, -apple-system, sans-serif;
+}
+
 @layer base {
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+  * {
+    box-sizing: border-box;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    font-family: var(--font-sans);
+    background-color: #ffffff;
+    color: #111827;
+  }
 }

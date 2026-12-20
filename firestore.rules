@@ -31,6 +31,15 @@ service cloud.firestore {
       );
     }
 
+    function isSuperAdmin() {
+      return isVerifiedUser() && (
+        isSuperAdminEmail() || (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'SUPER_ADMIN'
+        )
+      );
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[A-Za-z0-9_-]+$');
     }
@@ -270,6 +279,79 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidPosOrderCreate(data, orderId) {
+      return data.keys().hasAll([
+          'orderNumber', 'userId', 'type', 'status', 'paymentMethod', 'paymentStatus',
+          'subtotal', 'discountAmount', 'deliveryFee', 'taxAmount', 'totalAmount',
+          'estimatedTime', 'guestName', 'guestPhone', 'guestAddress', 'note',
+          'items', 'timeline', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderNumber', 'userId', 'type', 'status', 'paymentMethod', 'paymentStatus',
+          'subtotal', 'discountAmount', 'deliveryFee', 'taxAmount', 'totalAmount',
+          'estimatedTime', 'guestName', 'guestPhone', 'guestAddress',
+          'address', 'user', 'coupon', 'note', 'items', 'timeline', 'paidAt',
+          'source', 'tableNumber', 'cashTendered', 'changeDue', 'cashierEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.orderNumber == orderId &&
+        data.orderNumber.matches('^PT[A-Z0-9]{6,20}$') &&
+        data.type in ['DELIVERY', 'PICKUP', 'DINE_IN'] &&
+        data.status in ['PENDING', 'CONFIRMED', 'PREPARING', 'ON_THE_WAY', 'DELIVERED'] &&
+        data.paymentMethod in ['cod', 'jazzcash', 'easypaisa', 'cash', 'card'] &&
+        data.paymentStatus in ['UNPAID', 'PAID'] &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 10000000 &&
+        data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 10000000 &&
+        data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 100000 &&
+        data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 1000000 &&
+        data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000 &&
+        isNonEmptyStr(data.estimatedTime, 80) &&
+        isNonEmptyStr(data.guestName, 100) &&
+        isOptionalStr(data.guestPhone, 30) &&
+        isNonEmptyStr(data.guestAddress, 400) &&
+        isNullableStr(data.note, 500) &&
+        (!('source' in data) || isNullableStr(data.source, 20)) &&
+        (!('tableNumber' in data) || isNullableStr(data.tableNumber, 20)) &&
+        (!('cashTendered' in data) || data.cashTendered == null || (data.cashTendered is number && data.cashTendered >= 0 && data.cashTendered <= 10000000)) &&
+        (!('changeDue' in data) || data.changeDue == null || (data.changeDue is number && data.changeDue >= 0 && data.changeDue <= 10000000)) &&
+        (!('cashierEmail' in data) || isNullableStr(data.cashierEmail, 254)) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        data.timeline is list && data.timeline.size() >= 1 && data.timeline.size() <= 20 &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time &&
+        (data.userId == null || data.userId == request.auth.uid);
+    }
+
+    function isValidPosOrderTrackingCreate(data, orderNumber) {
+      return data.keys().hasAll([
+          'orderNumber', 'status', 'type', 'paymentMethod', 'paymentStatus',
+          'subtotal', 'discountAmount', 'deliveryFee', 'taxAmount', 'totalAmount',
+          'estimatedTime', 'deliveryArea', 'items', 'timeline', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderNumber', 'status', 'type', 'paymentMethod', 'paymentStatus',
+          'subtotal', 'discountAmount', 'deliveryFee', 'taxAmount', 'totalAmount',
+          'estimatedTime', 'deliveryArea', 'items', 'timeline', 'createdAt', 'updatedAt'
+        ]) &&
+        data.orderNumber == orderNumber &&
+        data.orderNumber.matches('^PT[A-Z0-9]{6,20}$') &&
+        data.status in ['PENDING', 'CONFIRMED', 'PREPARING', 'ON_THE_WAY', 'DELIVERED'] &&
+        data.type in ['DELIVERY', 'PICKUP', 'DINE_IN'] &&
+        data.paymentMethod in ['cod', 'jazzcash', 'easypaisa', 'cash', 'card'] &&
+        data.paymentStatus in ['UNPAID', 'PAID'] &&
+        data.subtotal is number && data.subtotal >= 0 &&
+        data.discountAmount is number && data.discountAmount >= 0 &&
+        data.deliveryFee is number && data.deliveryFee >= 0 &&
+        data.taxAmount is number && data.taxAmount >= 0 &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        isNonEmptyStr(data.estimatedTime, 80) &&
+        isNonEmptyStr(data.deliveryArea, 120) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        data.timeline is list && data.timeline.size() >= 1 && data.timeline.size() <= 20 &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
     function isValidReservationCreate(data) {
       return data.keys().hasAll([
           'userId', 'name', 'phone', 'email', 'partySize', 'date', 'time', 'status', 'note', 'createdAt', 'updatedAt'
@@ -360,12 +442,12 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(adminId) && isAdmin() && isValidAdminMember(request.resource.data, adminId);
-      allow update: if isValidId(adminId) && isAdmin() &&
+      allow create: if isValidId(adminId) && isSuperAdmin() && isValidAdminMember(request.resource.data, adminId);
+      allow update: if isValidId(adminId) && isSuperAdmin() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'email']) &&
         request.resource.data.role in ['SUPER_ADMIN', 'ADMIN', 'MANAGER'] &&
         isNonEmptyStr(request.resource.data.email, 254);
-      allow delete: if isValidId(adminId) && isAdmin();
+      allow delete: if isValidId(adminId) && isSuperAdmin();
     }
 
     // ─── Users & Saved Addresses ───────────────────────────────────────────────
@@ -438,7 +520,10 @@ service cloud.firestore {
         isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid)
       );
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow create: if isValidId(orderId) && isValidOrderCreate(request.resource.data, orderId);
+      allow create: if isValidId(orderId) && (
+        isValidOrderCreate(request.resource.data, orderId) ||
+        (isAdmin() && isValidPosOrderCreate(request.resource.data, orderId))
+      );
       allow update: if isValidId(orderId) && (
         (
           isAdmin() &&
@@ -469,7 +554,10 @@ service cloud.firestore {
     match /orderTrackings/{orderNumber} {
       allow get: if isValidId(orderNumber);
       allow list: if isAdmin();
-      allow create: if isValidId(orderNumber) && isValidOrderTrackingCreate(request.resource.data, orderNumber);
+      allow create: if isValidId(orderNumber) && (
+        isValidOrderTrackingCreate(request.resource.data, orderNumber) ||
+        (isAdmin() && isValidPosOrderTrackingCreate(request.resource.data, orderNumber))
+      );
       allow update: if isValidId(orderNumber) && (
         (
           isAdmin() &&

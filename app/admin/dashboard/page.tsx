@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import {
   Banknote,
@@ -10,6 +11,7 @@ import {
   CheckCircle2,
   AlertCircle,
   RefreshCw,
+  Receipt,
 } from "lucide-react";
 import {
   fetchDashboardStats,
@@ -43,9 +45,11 @@ function StatCard({ label, value, icon: Icon, iconColor, iconBg, delay }: StatCa
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: "easeOut", delay }}
-      className="flex items-center gap-4 rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-5 shadow-sm"
+      className="admin-hover-card group flex items-center gap-4 rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-5 shadow-sm"
     >
-      <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl ${iconBg}`}>
+      <div
+        className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl transition-transform duration-200 ease-out group-hover:scale-110 ${iconBg}`}
+      >
         <Icon size={20} className={iconColor} />
       </div>
       <div className="min-w-0">
@@ -225,15 +229,24 @@ export default function DashboardPage() {
         title="Dashboard"
         description="Today's kitchen, orders, and revenue overview at a glance."
         actions={
-          <button
-            type="button"
-            onClick={load}
-            disabled={loading}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] px-3.5 text-xs font-medium text-[var(--admin-text)] transition-colors hover:bg-[var(--admin-surface-2)] disabled:opacity-50"
-          >
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
-            Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={load}
+              disabled={loading}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] px-3.5 text-xs font-medium text-[var(--admin-text)] transition-colors hover:bg-[var(--admin-surface-2)] disabled:opacity-50"
+            >
+              <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
+              Refresh
+            </button>
+            <Link
+              href="/admin/pos"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--admin-ember)] px-3.5 text-xs font-semibold text-white transition hover:opacity-90"
+            >
+              <Receipt size={13} />
+              New POS Bill
+            </Link>
+          </div>
         }
       />
 

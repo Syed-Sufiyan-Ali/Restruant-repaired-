@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: [
+    "ais-dev-ouezzazzro2rbynmhdstkr-267115476224.asia-east1.run.app",
+    "ais-pre-ouezzazzro2rbynmhdstkr-267115476224.asia-east1.run.app",
+    "*.asia-east1.run.app",
     "ais-dev-squ6titnutb25ocpvd5zlh-832359619429.asia-southeast1.run.app",
     "ais-pre-squ6titnutb25ocpvd5zlh-832359619429.asia-southeast1.run.app",
     "*.asia-southeast1.run.app",

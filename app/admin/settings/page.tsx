@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
-import { Save, Store } from "lucide-react";
+import { Save, ShieldCheck, Store } from "lucide-react";
 
 import { PageHeader } from "@/components/admin/common/PageHeader";
 import { LoadingScreen } from "@/components/admin/common/LoadingScreen";
@@ -89,6 +90,15 @@ function SettingsPageInner() {
       <PageHeader
         title="Settings"
         description="Manage restaurant contact details, delivery pricing, hours, and ordering availability."
+        actions={
+          <Link
+            href="/admin/team"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] px-3.5 text-xs font-medium text-[var(--admin-text)] transition-colors hover:bg-[var(--admin-surface-2)]"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-[var(--admin-ember)]" />
+            Manage Staff &amp; Roles
+          </Link>
+        }
       />
 
       {loading ? (

@@ -12,6 +12,7 @@ import {
   Tag,
   Hash,
   Printer,
+  ChefHat,
 } from "lucide-react";
 
 import { Drawer } from "@/components/admin/ui/Drawer";
@@ -22,8 +23,10 @@ import { useToast } from "@/components/admin/ui/Toaster";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { OrderStatusButtons } from "@/components/admin/common/OrderStatusButtons";
 import { OrderTimeline } from "@/components/admin/common/OrderTimeline";
+import { ThermalReceiptModal, type ReceiptMode } from "@/components/admin/pos/ThermalReceipt";
 
 import { fetchOrder, updateOrderStatus, updateOrderPaymentStatus } from "@/lib/admin/orders-api";
+import { fetchStoreSettings, type StoreSettings } from "@/lib/admin/settings-api";
 import type { Order, OrderStatus } from "@/lib/admin/types";
 
 interface OrderDetailDrawerProps {
@@ -112,6 +115,8 @@ function OrderDetailDrawerBody({
 }) {
   const { toast } = useToast();
   const [order, setOrder] = useState<Order | null>(null);
+  const [settings, setSettings] = useState<StoreSettings | null>(null);
+  const [receiptMode, setReceiptMode] = useState<ReceiptMode | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -126,11 +131,12 @@ function OrderDetailDrawerBody({
 
   useEffect(() => {
     let active = true;
-    fetchOrder(orderId).then((res) => {
+    Promise.all([fetchOrder(orderId), fetchStoreSettings()]).then(([res, settingsRes]) => {
       if (!active) return;
       setLoading(false);
       if (res.success) setOrder(res.data);
       else setError(res.message);
+      if (settingsRes.success) setSettings(settingsRes.data);
     });
     return () => {
       active = false;
@@ -179,18 +185,26 @@ function OrderDetailDrawerBody({
           {/* Status + Print row */}
           <div className="flex items-center justify-between gap-2">
             <OrderStatusBadge status={order.status} />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-[var(--admin-text-muted)]">
                 <Hash size={11} className="mr-0.5 inline" />
                 {order.orderNumber}
               </span>
               <button
                 type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--admin-text)] hover:bg-[var(--admin-surface-2)] print:hidden"
+                onClick={() => setReceiptMode("customer")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--admin-text)] hover:border-[var(--admin-ember)] hover:bg-[var(--admin-surface-2)] print:hidden"
               >
                 <Printer size={12} />
-                Print Receipt
+                Bill
+              </button>
+              <button
+                type="button"
+                onClick={() => setReceiptMode("kot")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--admin-text)] hover:border-[var(--admin-ember)] hover:bg-[var(--admin-surface-2)] print:hidden"
+              >
+                <ChefHat size={12} />
+                KOT
               </button>
             </div>
           </div>
@@ -403,6 +417,17 @@ function OrderDetailDrawerBody({
             <OrderTimeline timeline={order.timeline} />
           </Section>
         </div>
+      )}
+
+      {order && (
+        <ThermalReceiptModal
+          key={`${order.id}-${receiptMode ?? "closed"}`}
+          open={receiptMode !== null}
+          order={order}
+          settings={settings}
+          initialMode={receiptMode ?? "customer"}
+          onClose={() => setReceiptMode(null)}
+        />
       )}
     </Drawer>
   );

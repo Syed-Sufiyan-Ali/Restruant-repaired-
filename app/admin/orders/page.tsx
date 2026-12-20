@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
-import { ShoppingBag } from "lucide-react";
+import { Download, Receipt, ShoppingBag } from "lucide-react";
 
 import { PageHeader } from "@/components/admin/common/PageHeader";
 import { SearchInput } from "@/components/admin/common/SearchInput";
@@ -10,13 +11,13 @@ import { Pagination } from "@/components/admin/common/Pagination";
 import { LoadingScreen } from "@/components/admin/common/LoadingScreen";
 import { ErrorState } from "@/components/admin/common/ErrorState";
 import { EmptyState } from "@/components/admin/common/EmptyState";
-import { ToasterProvider } from "@/components/admin/ui/Toaster";
-import {StatusBadge} from "@/components/admin/common/StatusBadge";
+import { ToasterProvider, useToast } from "@/components/admin/ui/Toaster";
 import { OrdersTable } from "@/components/admin/tables/OrdersTable";
 import { OrderStatusFilter } from "@/components/admin/orders/OrderStatusFilter";
 import { OrderDetailDrawer } from "@/components/admin/orders/OrderDetailDrawer";
 
 import { fetchOrders } from "@/lib/admin/orders-api";
+import { exportToCsv } from "@/lib/admin/export-csv";
 import type { Order, PaginatedResult } from "@/lib/admin/types";
 
 const PAGE_SIZE = 20;
@@ -30,21 +31,20 @@ export default function OrdersPage() {
 }
 
 function OrdersPageInner() {
-  // ─── List state ────────────────────────────────────────────────────────────
+  const { toast } = useToast();
+  const [exporting, setExporting] = useState(false);
+
   const [result, setResult] = useState<PaginatedResult<Order> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // ─── Filters ───────────────────────────────────────────────────────────────
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ─── Detail drawer ─────────────────────────────────────────────────────────
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
-  // ─── Fetch ─────────────────────────────────────────────────────────────────
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -54,24 +54,74 @@ function OrdersPageInner() {
       search: search || undefined,
       status: statusFilter || undefined,
     });
-    console.log("Orders API response:", res);
     setLoading(false);
 
     if (res.success) {
-  console.log("res.data =", res.data);
-  setResult(res.data);
-} else {
-  console.log(res);
-  setError(res.message);
-}
-  
+      setResult(res.data);
+    } else {
+      setError(res.message);
+    }
   }, [page, search, statusFilter]);
 
-  // Debounce search, reset page on filter changes
+  async function handleExportCsv() {
+    setExporting(true);
+    const res = await fetchOrders({
+      page: 1,
+      pageSize: 5000,
+      search: search || undefined,
+      status: statusFilter || undefined,
+    });
+    setExporting(false);
+    if (!res.success) {
+      toast(res.message, "error");
+      return;
+    }
+    if (res.data.items.length === 0) {
+      toast("No orders available to export.", "error");
+      return;
+    }
+    exportToCsv(
+      `pizza-town-orders-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        "Order Number",
+        "Date",
+        "Source",
+        "Type",
+        "Status",
+        "Customer",
+        "Phone",
+        "Payment Method",
+        "Payment Status",
+        "Subtotal (PKR)",
+        "Discount (PKR)",
+        "Tax (PKR)",
+        "Delivery Fee (PKR)",
+        "Total (PKR)",
+      ],
+      res.data.items.map((o) => [
+        o.orderNumber,
+        new Date(o.createdAt).toLocaleString("en-PK"),
+        o.source || "ONLINE",
+        o.type || "DELIVERY",
+        o.status,
+        o.user?.name || o.guestName || "Guest",
+        o.user?.phone || o.guestPhone || "",
+        o.paymentMethod,
+        o.paymentStatus,
+        o.subtotal,
+        o.discountAmount,
+        o.taxAmount,
+        o.deliveryFee,
+        o.totalAmount,
+      ])
+    );
+    toast(`Exported ${res.data.items.length} orders to CSV.`, "success");
+  }
+
   useEffect(() => {
-   if (searchTimeout.current) {
-  clearTimeout(searchTimeout.current);
-}
+    if (searchTimeout.current) {
+      clearTimeout(searchTimeout.current);
+    }
     searchTimeout.current = setTimeout(() => {
       setPage(1);
     }, 300);
@@ -83,12 +133,22 @@ function OrdersPageInner() {
   }, [search]);
 
   useEffect(() => {
-    setPage(1);
-  }, [statusFilter]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+    let active = true;
+    fetchOrders({
+      page,
+      pageSize: PAGE_SIZE,
+      search: search || undefined,
+      status: statusFilter || undefined,
+    }).then((res) => {
+      if (!active) return;
+      setLoading(false);
+      if (res.success) setResult(res.data);
+      else setError(res.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [page, search, statusFilter]);
 
   // ─── Render ────────────────────────────────────────────────────────────────
   return (
@@ -102,7 +162,27 @@ function OrdersPageInner() {
         {/* Header */}
         <PageHeader
           title="Orders"
-          description="View and manage customer orders."
+          description="View, print thermal receipts/KOTs, and manage customer and POS orders."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleExportCsv()}
+                disabled={exporting}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] px-3.5 text-xs font-medium text-[var(--admin-text)] transition-colors hover:bg-[var(--admin-surface-2)] disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {exporting ? "Exporting…" : "Export CSV"}
+              </button>
+              <Link
+                href="/admin/pos"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--admin-ember)] px-3.5 text-xs font-semibold text-white transition hover:opacity-90"
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                New POS Bill
+              </Link>
+            </div>
+          }
         />
 
         {/* Filters bar */}
@@ -110,7 +190,10 @@ function OrdersPageInner() {
           <div className="flex flex-col gap-3">
             <OrderStatusFilter
               value={statusFilter}
-              onChange={(v) => setStatusFilter(v)}
+              onChange={(v) => {
+                setStatusFilter(v);
+                setPage(1);
+              }}
             />
             <div className="flex items-center gap-3">
               <SearchInput

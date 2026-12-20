@@ -87,16 +87,49 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function getFirebaseErrorCode(err: unknown): string {
+  if (typeof err === "object" && err !== null && "code" in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return "";
+}
+
 export function getReadableFirebaseError(err: unknown, fallback = "Something went wrong."): string {
-  const raw = err instanceof Error ? err.message : String(err);
+  const code = getFirebaseErrorCode(err);
+  const raw = `${code} ${err instanceof Error ? err.message : String(err)}`;
   if (raw.includes("auth/operation-not-allowed")) {
     return "Email/Password login is not enabled yet in Firebase Console (Authentication → Sign-in method → Email/Password).";
   }
-  if (raw.includes("auth/invalid-credential") || raw.includes("auth/wrong-password") || raw.includes("auth/user-not-found")) {
+  if (raw.includes("auth/unauthorized-domain")) {
+    return "This domain is not authorized in Firebase Console (Authentication → Settings → Authorized domains).";
+  }
+  if (raw.includes("auth/invalid-email")) {
+    return "Please enter a valid email address.";
+  }
+  if (raw.includes("auth/missing-password")) {
+    return "Please enter your password.";
+  }
+  if (raw.includes("auth/user-disabled")) {
+    return "This account has been disabled. Please contact support.";
+  }
+  if (raw.includes("auth/network-request-failed")) {
+    return "Network error while contacting authentication service. Please check your connection and try again.";
+  }
+  if (
+    raw.includes("auth/invalid-credential") ||
+    raw.includes("auth/invalid-login-credentials") ||
+    raw.includes("INVALID_LOGIN_CREDENTIALS") ||
+    raw.includes("auth/wrong-password") ||
+    raw.includes("auth/user-not-found")
+  ) {
     return "Invalid email or password.";
   }
-  if (raw.includes("auth/email-already-in-use")) {
+  if (raw.includes("auth/email-already-in-use") || raw.includes("auth/credential-already-in-use")) {
     return "An account with this email already exists.";
+  }
+  if (raw.includes("auth/provider-already-linked")) {
+    return "A password is already linked to this account. Use Change Password instead.";
   }
   if (raw.includes("auth/weak-password")) {
     return "Password should be at least 6 characters (8+ with uppercase and number recommended).";
@@ -106,6 +139,9 @@ export function getReadableFirebaseError(err: unknown, fallback = "Something wen
   }
   if (raw.includes("auth/popup-closed-by-user")) {
     return "Sign-in window was closed before completing.";
+  }
+  if (raw.includes("auth/popup-blocked")) {
+    return "Browser blocked the sign-in popup. Please allow popups for this site and try again.";
   }
   if (raw.includes("auth/requires-recent-login")) {
     return "For security, please log out and sign back in before updating your password.";

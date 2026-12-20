@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Users } from "lucide-react";
+import { Download, Users } from "lucide-react";
 
 import { PageHeader } from "@/components/admin/common/PageHeader";
 import { SearchInput } from "@/components/admin/common/SearchInput";
@@ -15,6 +15,7 @@ import { CustomerDetailsDrawer } from "@/components/admin/modals/CustomerDetails
 import { Toaster } from "@/components/admin/common/Toaster";
 import { ToastProvider, useToast } from "@/lib/admin/toast";
 import { fetchCustomers, updateCustomerUser } from "@/lib/admin/customers-api";
+import { exportToCsv } from "@/lib/admin/export-csv";
 import type { Customer, PaginatedResult } from "@/lib/admin/types";
 
 export default function CustomersPage() {
@@ -34,6 +35,37 @@ function CustomersPageInner() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  async function handleExportCsv() {
+    setExporting(true);
+    const res = await fetchCustomers({ page: 1, pageSize: 5000, search: search || undefined });
+    setExporting(false);
+    if (!res.success) {
+      showToast(res.message, "error");
+      return;
+    }
+    if (res.data.items.length === 0) {
+      showToast("No customers available to export.", "error");
+      return;
+    }
+    exportToCsv(
+      `pizza-town-customers-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Name", "Type", "Email", "Phone", "Role", "Status", "Total Orders", "Total Spent (PKR)", "Last Order"],
+      res.data.items.map((c) => [
+        c.name,
+        c.isGuest ? "Guest" : "Registered",
+        c.email || "",
+        c.phone || "",
+        c.role || "CUSTOMER",
+        c.isGuest ? "Guest" : c.isActive === false ? "Inactive" : "Active",
+        c.totalOrders,
+        c.totalSpent,
+        c.lastOrderAt ? new Date(c.lastOrderAt).toLocaleString("en-PK") : "",
+      ])
+    );
+    showToast(`Exported ${res.data.items.length} customers to CSV.`, "success");
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,6 +112,17 @@ function CustomersPageInner() {
       <PageHeader
         title="Customers"
         description="Registered accounts and guest shoppers with lifetime order totals."
+        actions={
+          <button
+            type="button"
+            onClick={() => void handleExportCsv()}
+            disabled={exporting}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] px-3.5 text-xs font-medium text-[var(--admin-text)] transition-colors hover:bg-[var(--admin-surface-2)] disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {exporting ? "Exporting…" : "Export CSV"}
+          </button>
+        }
       />
 
       <div className="rounded-2xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-4">

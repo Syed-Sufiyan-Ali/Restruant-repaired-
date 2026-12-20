@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Banknote, CheckCircle2, CreditCard, ShoppingBag, TrendingUp } from "lucide-react";
+import { Banknote, CheckCircle2, CreditCard, Download, ShoppingBag, TrendingUp } from "lucide-react";
 
 import { adminFetchAnalytics, type AnalyticsPayload } from "@/lib/firebase/admin-service";
 import { fetchTopSellingItems } from "@/lib/admin/dashboard-api";
+import { exportToCsv } from "@/lib/admin/export-csv";
 import type { LoadState, RevenuePoint, TopSellingItem } from "@/lib/admin/types";
 import { PageHeader } from "@/components/admin/common/PageHeader";
 import { ErrorState } from "@/components/admin/common/ErrorState";
@@ -79,22 +80,60 @@ export default function AnalyticsPage() {
         title="Analytics"
         description="Revenue trends, order completion, payment split, and best sellers."
         actions={
-          <div className="flex rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-1">
-            {(["7d", "30d"] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRange(r)}
-                className={cn(
-                  "rounded-lg px-3 py-1 text-xs font-medium transition-colors",
-                  range === r
-                    ? "bg-[var(--admin-ember)] text-white"
-                    : "text-[var(--admin-text-muted)] hover:text-[var(--admin-text)]"
-                )}
-              >
-                Last {r === "7d" ? "7 days" : "30 days"}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!data || loading}
+              onClick={() => {
+                if (!data) return;
+                exportToCsv(
+                  `pizza-town-analytics-${range}-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ["Date", "Revenue (PKR)", "Orders"],
+                  [
+                    ...data.revenueSeries.map((p) => [p.date, p.revenue, p.orders ?? 0]),
+                    ["", "", ""],
+                    ["SUMMARY", `Total Revenue (${range})`, data.summary.totalRevenue],
+                    ["SUMMARY", `Total Orders (${range})`, data.summary.totalOrders],
+                    ["SUMMARY", "Avg Order Value (PKR)", data.summary.avgOrderValue],
+                    ["SUMMARY", "Completion Rate (%)", data.summary.completionRate],
+                  ]
+                );
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] px-3.5 text-xs font-medium text-[var(--admin-text)] transition-colors hover:bg-[var(--admin-surface-2)] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
+            <div className="flex rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)] p-1">
+              {(["7d", "30d"] as const).map((r) => {
+                const active = range === r;
+                return (
+                  <motion.button
+                    key={r}
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => setRange(r)}
+                    className={cn(
+                      "relative rounded-lg px-3 py-1 text-xs font-medium transition-colors",
+                      active
+                        ? "text-white"
+                        : "text-[var(--admin-text-muted)] hover:bg-[var(--admin-surface-2)] hover:text-[var(--admin-text)]"
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="analytics-range-pill"
+                        transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                        className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--admin-ember)] shadow-[0_4px_12px_-4px_rgba(255,107,53,0.6)]"
+                      />
+                    )}
+                    <span className="relative z-10">
+                      Last {r === "7d" ? "7 days" : "30 days"}
+                    </span>
+                  </motion.button>
+                );
+              })}
+            </div>
           </div>
         }
       />

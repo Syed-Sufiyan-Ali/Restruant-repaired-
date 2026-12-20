@@ -77,6 +77,13 @@ function mapOrderDoc(id: string, data: Record<string, unknown>): Order {
     coupon: (data.coupon as Order["coupon"]) ?? null,
     user: (data.user as Order["user"]) ?? null,
     customer: (data.user as Order["user"]) ?? null,
+    type: data.type ? String(data.type) : undefined,
+    source: data.source ? String(data.source) : null,
+    tableNumber: data.tableNumber ? String(data.tableNumber) : null,
+    note: data.note ? String(data.note) : null,
+    cashTendered: typeof data.cashTendered === "number" ? data.cashTendered : null,
+    changeDue: typeof data.changeDue === "number" ? data.changeDue : null,
+    cashierEmail: data.cashierEmail ? String(data.cashierEmail) : null,
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   };
@@ -1451,5 +1458,433 @@ export async function adminUpdateStoreSettings(
     return { success: true, data: merged };
   } catch (err) {
     return { success: false, message: getReadableFirebaseError(err, "Failed to save settings.") };
+  }
+}
+
+// ─── POS Bill Generator ────────────────────────────────────────────────────────
+
+export interface CreatePosOrderPayload {
+  type: "DINE_IN" | "PICKUP" | "DELIVERY";
+  status: "PENDING" | "CONFIRMED" | "PREPARING" | "ON_THE_WAY" | "DELIVERED";
+  paymentMethod: "cash" | "card" | "jazzcash" | "easypaisa" | "cod";
+  paymentStatus: "PAID" | "UNPAID";
+  tableNumber?: string | null;
+  customerName: string;
+  customerPhone?: string;
+  customerAddress?: string;
+  note?: string | null;
+  items: {
+    menuItemId: string;
+    name: string;
+    imageUrl?: string | null;
+    size?: { id: string; label: string } | null;
+    addons?: { id: string; label: string; price: number }[];
+    quantity: number;
+    unitPrice: number;
+  }[];
+  discountAmount: number;
+  coupon?: {
+    id: string;
+    code: string;
+    type: string;
+    value: number;
+  } | null;
+  deliveryFee: number;
+  taxAmount: number;
+  cashTendered?: number | null;
+  cashierEmail?: string | null;
+}
+
+function generatePosOrderNumber(): string {
+  const now = new Date();
+  const y = String(now.getFullYear()).slice(-2);
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let rand = "";
+  for (let i = 0; i < 6; i += 1) {
+    rand += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `PT${y}${m}${d}${rand}`;
+}
+
+export async function adminCreatePosOrder(
+  payload: CreatePosOrderPayload
+): Promise<ApiResponse<Order>> {
+  try {
+    if (!payload.items || payload.items.length === 0) {
+      return { success: false, message: "Add at least one item to generate a bill." };
+    }
+    if (payload.items.length > 50) {
+      return { success: false, message: "A single bill cannot exceed 50 line items." };
+    }
+
+    const mappedItems = payload.items.map((item, idx) => {
+      const qty = Math.max(1, Math.min(999, Math.round(Number(item.quantity) || 1)));
+      const unitPrice = Math.max(0, Number(item.unitPrice) || 0);
+      return {
+        id: `pos-${idx + 1}-${Date.now()}`,
+        menuItem: {
+          id: item.menuItemId,
+          name: item.name.slice(0, 120),
+          images: item.imageUrl
+            ? [{ id: "img-0", url: item.imageUrl, isPrimary: true }]
+            : [],
+        },
+        size: item.size ? { id: item.size.id, label: item.size.label } : null,
+        addons: (item.addons ?? []).map((a) => ({
+          id: a.id,
+          label: a.label,
+          price: Math.max(0, Number(a.price) || 0),
+        })),
+        quantity: qty,
+        unitPrice,
+        totalPrice: Math.round(unitPrice * qty),
+      };
+    });
+
+    const subtotal = mappedItems.reduce((sum, i) => sum + i.totalPrice, 0);
+    const discountAmount = Math.max(
+      0,
+      Math.min(subtotal, Math.round(Number(payload.discountAmount) || 0))
+    );
+    const deliveryFee =
+      payload.type === "DELIVERY" ? Math.max(0, Math.round(Number(payload.deliveryFee) || 0)) : 0;
+    const taxAmount = Math.max(0, Math.round(Number(payload.taxAmount) || 0));
+    const totalAmount = Math.max(0, subtotal - discountAmount + deliveryFee + taxAmount);
+
+    const cashTendered =
+      payload.cashTendered != null && Number.isFinite(payload.cashTendered) && payload.cashTendered > 0
+        ? Math.round(payload.cashTendered)
+        : null;
+    const changeDue =
+      cashTendered != null ? Math.max(0, cashTendered - totalAmount) : null;
+
+    const orderNumber = generatePosOrderNumber();
+    const nowIso = new Date().toISOString();
+    const guestName = (payload.customerName || "Walk-In Customer").trim().slice(0, 100);
+    const guestPhone = (payload.customerPhone || "").trim().slice(0, 30);
+    const tableNum =
+      payload.type === "DINE_IN" && payload.tableNumber?.trim()
+        ? payload.tableNumber.trim().slice(0, 20)
+        : null;
+    const guestAddress =
+      payload.type === "DELIVERY"
+        ? (payload.customerAddress || "Delivery (POS Order)").trim().slice(0, 400)
+        : payload.type === "DINE_IN"
+        ? tableNum
+          ? `Dine-In · Table ${tableNum}`
+          : "Dine-In Counter"
+        : "Takeaway / Counter Pickup";
+    const note = payload.note?.trim() ? payload.note.trim().slice(0, 500) : null;
+    const estimatedTime =
+      payload.status === "DELIVERED"
+        ? "Completed at Counter"
+        : payload.type === "DINE_IN"
+        ? "15-20 mins"
+        : payload.type === "PICKUP"
+        ? "15-25 mins"
+        : "35-45 mins";
+
+    const timeline: OrderTimelineEntry[] = [
+      {
+        status: payload.status,
+        createdAt: nowIso,
+        note: `Created via POS (${payload.type.replace("_", " ")})`,
+      },
+    ];
+
+    const orderDoc = {
+      orderNumber,
+      userId: null,
+      type: payload.type,
+      status: payload.status,
+      paymentMethod: payload.paymentMethod,
+      paymentStatus: payload.paymentStatus,
+      subtotal,
+      discountAmount,
+      deliveryFee,
+      taxAmount,
+      totalAmount,
+      estimatedTime,
+      guestName,
+      guestPhone,
+      guestAddress,
+      address:
+        payload.type === "DELIVERY" && payload.customerAddress?.trim()
+          ? { id: "pos-addr", label: "POS Delivery", street: guestAddress, city: "Sukkur" }
+          : null,
+      user: null,
+      coupon: payload.coupon ?? null,
+      note,
+      items: mappedItems,
+      timeline,
+      source: "POS",
+      tableNumber: tableNum,
+      cashTendered,
+      changeDue,
+      cashierEmail: payload.cashierEmail ? payload.cashierEmail.slice(0, 254) : null,
+      ...(payload.paymentStatus === "PAID" ? { paidAt: nowIso } : {}),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    const trackingDoc = {
+      orderNumber,
+      status: payload.status,
+      type: payload.type,
+      paymentMethod: payload.paymentMethod,
+      paymentStatus: payload.paymentStatus,
+      subtotal,
+      discountAmount,
+      deliveryFee,
+      taxAmount,
+      totalAmount,
+      estimatedTime,
+      deliveryArea: guestAddress.slice(0, 120),
+      items: mappedItems.map((i) => ({
+        id: i.id,
+        name: i.menuItem.name,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        totalPrice: i.totalPrice,
+        size: i.size?.label ?? null,
+      })),
+      timeline,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, "orders", orderNumber), orderDoc);
+    batch.set(doc(db, "orderTrackings", orderNumber), trackingDoc);
+    await batch.commit();
+
+    if (payload.coupon?.id) {
+      try {
+        const couponRef = doc(db, "coupons", payload.coupon.id);
+        const couponSnap = await getDoc(couponRef);
+        if (couponSnap.exists()) {
+          const cd = couponSnap.data();
+          await updateDoc(couponRef, {
+            usedCount: Number(cd.usedCount ?? 0) + 1,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch {
+        // Non-fatal: order bill is already persisted
+      }
+    }
+
+    const created: Order = {
+      id: orderNumber,
+      orderNumber,
+      status: payload.status,
+      paymentMethod: payload.paymentMethod,
+      paymentStatus: payload.paymentStatus,
+      subtotal,
+      discountAmount,
+      deliveryFee,
+      taxAmount,
+      totalAmount,
+      estimatedTime,
+      guestName,
+      guestPhone: guestPhone || null,
+      guestAddress,
+      address: orderDoc.address,
+      items: mappedItems,
+      timeline,
+      coupon: payload.coupon ?? null,
+      user: null,
+      customer: null,
+      type: payload.type,
+      source: "POS",
+      tableNumber: tableNum,
+      note,
+      cashTendered,
+      changeDue,
+      cashierEmail: orderDoc.cashierEmail,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    return { success: true, data: created };
+  } catch (err) {
+    return {
+      success: false,
+      message: getReadableFirebaseError(
+        err,
+        "Failed to save POS bill. If permissions were denied, deploy updated firestore.rules first."
+      ),
+    };
+  }
+}
+
+// ─── Staff & Admin Roles ───────────────────────────────────────────────────────
+
+export interface StaffMember {
+  uid: string;
+  email: string;
+  name: string;
+  role: "SUPER_ADMIN" | "ADMIN" | "MANAGER";
+  createdAt: string;
+  isProtectedOwner: boolean;
+}
+
+const PROTECTED_OWNER_EMAILS = new Set([
+  "syedsufiyanali2007890@gmail.com",
+  "syedsufiyanali636@gmail.com",
+]);
+
+export async function adminFetchStaffMembers(): Promise<ApiResponse<StaffMember[]>> {
+  try {
+    const [adminsSnap, usersSnap] = await Promise.all([
+      getDocs(collection(db, "admins")),
+      getDocs(collection(db, "users")),
+    ]);
+
+    const userNames = new Map<string, string>();
+    usersSnap.docs.forEach((d) => {
+      const data = d.data();
+      userNames.set(d.id, String(data.name ?? ""));
+    });
+
+    const list: StaffMember[] = adminsSnap.docs
+      .map((d) => {
+        const data = d.data();
+        const email = String(data.email ?? "").toLowerCase();
+        const rawRole = String(data.role ?? "ADMIN");
+        const role: StaffMember["role"] =
+          rawRole === "SUPER_ADMIN" || rawRole === "MANAGER" ? rawRole : "ADMIN";
+        return {
+          uid: d.id,
+          email,
+          name: userNames.get(d.id) || email.split("@")[0] || "Staff",
+          role,
+          createdAt: toIsoString(data.createdAt),
+          isProtectedOwner: PROTECTED_OWNER_EMAILS.has(email),
+        };
+      })
+      .sort((a, b) => {
+        const rank = { SUPER_ADMIN: 0, ADMIN: 1, MANAGER: 2 };
+        return rank[a.role] - rank[b.role] || a.email.localeCompare(b.email);
+      });
+
+    return { success: true, data: list };
+  } catch (err) {
+    return {
+      success: false,
+      message: getReadableFirebaseError(err, "Failed to load staff members."),
+    };
+  }
+}
+
+export async function adminAddStaffMemberByEmail(
+  email: string,
+  role: "SUPER_ADMIN" | "ADMIN" | "MANAGER"
+): Promise<ApiResponse<StaffMember>> {
+  try {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized || !normalized.includes("@")) {
+      return { success: false, message: "Enter a valid email address." };
+    }
+
+    const usersSnap = await getDocs(collection(db, "users"));
+    const match = usersSnap.docs.find(
+      (d) => String(d.data().email ?? "").trim().toLowerCase() === normalized
+    );
+    if (!match) {
+      return {
+        success: false,
+        message:
+          "No registered account found with that email. Ask the staff member to sign up and verify their email first.",
+      };
+    }
+
+    const uid = match.id;
+    const userData = match.data();
+    const adminRef = doc(db, "admins", uid);
+    const existingAdmin = await getDoc(adminRef);
+
+    if (existingAdmin.exists()) {
+      await updateDoc(adminRef, { email: normalized, role });
+    } else {
+      await setDoc(adminRef, {
+        uid,
+        email: normalized,
+        role,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await updateDoc(doc(db, "users", uid), {
+      role,
+      updatedAt: serverTimestamp(),
+    });
+
+    return {
+      success: true,
+      data: {
+        uid,
+        email: normalized,
+        name: String(userData.name ?? normalized.split("@")[0]),
+        role,
+        createdAt: new Date().toISOString(),
+        isProtectedOwner: PROTECTED_OWNER_EMAILS.has(normalized),
+      },
+    };
+  } catch (err) {
+    return {
+      success: false,
+      message: getReadableFirebaseError(err, "Failed to add staff member."),
+    };
+  }
+}
+
+export async function adminUpdateStaffRole(
+  uid: string,
+  email: string,
+  role: "SUPER_ADMIN" | "ADMIN" | "MANAGER"
+): Promise<ApiResponse<null>> {
+  try {
+    if (PROTECTED_OWNER_EMAILS.has(email.trim().toLowerCase()) && role !== "SUPER_ADMIN") {
+      return { success: false, message: "Protected owner accounts must remain Super Admin." };
+    }
+
+    await updateDoc(doc(db, "admins", uid), { role, email: email.trim().toLowerCase() });
+    const userRef = doc(db, "users", uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      await updateDoc(userRef, { role, updatedAt: serverTimestamp() });
+    }
+    return { success: true, data: null };
+  } catch (err) {
+    return {
+      success: false,
+      message: getReadableFirebaseError(err, "Failed to update staff role."),
+    };
+  }
+}
+
+export async function adminRemoveStaffMember(
+  uid: string,
+  email: string
+): Promise<ApiResponse<null>> {
+  try {
+    if (PROTECTED_OWNER_EMAILS.has(email.trim().toLowerCase())) {
+      return { success: false, message: "Protected owner accounts cannot be removed." };
+    }
+    await deleteDoc(doc(db, "admins", uid));
+    const userRef = doc(db, "users", uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      await updateDoc(userRef, { role: "CUSTOMER", updatedAt: serverTimestamp() });
+    }
+    return { success: true, data: null };
+  } catch (err) {
+    return {
+      success: false,
+      message: getReadableFirebaseError(err, "Failed to remove staff member."),
+    };
   }
 }

@@ -20,6 +20,7 @@ export interface AuthActionResult {
   success: boolean;
   user?: User;
   error?: string;
+  code?: string;
 }
 
 export interface AuthContextType {
@@ -43,6 +44,7 @@ export interface AuthContextType {
   reloadVerification: () => Promise<boolean>;
   updateUserProfile: (name: string, phone: string) => Promise<void>;
   changeUserPassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  linkEmailPassword: (newPassword: string) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   confirmResetPassword: (oobCode: string, newPassword: string) => Promise<void>;
 }

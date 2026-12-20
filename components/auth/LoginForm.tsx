@@ -3,31 +3,57 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Mail, Lock, LogIn, ShieldCheck } from "lucide-react";
+import { Mail, Lock, LogIn, ShieldCheck, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/lib/auth/useAuth";
 import { isAdminUserRole } from "@/lib/auth/auth-context";
+import { isAdminEmail } from "@/lib/firebase/client";
 
 export default function LoginForm() {
   const router = useRouter();
-  const { loginWithEmail, loginWithGoogle } = useAuth();
+  const { loginWithEmail, loginWithGoogle, sendPasswordReset } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
   const [error, setError] = useState("");
+  const [errorHint, setErrorHint] = useState("");
+  const [resetNotice, setResetNotice] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setErrorHint("");
+    setResetNotice("");
 
-    const result = await loginWithEmail(email, password);
+    const cleanEmail = email.trim().toLowerCase();
+    const result = await loginWithEmail(cleanEmail, password);
     setLoading(false);
 
     if (!result.success || !result.user) {
       setError(result.error || "Invalid email or password.");
+      const isCredError =
+        !result.code ||
+        result.code.includes("invalid-credential") ||
+        result.code.includes("invalid-login-credentials") ||
+        result.code.includes("wrong-password") ||
+        result.code.includes("user-not-found");
+
+      if (isCredError) {
+        if (isAdminEmail(cleanEmail)) {
+          setErrorHint(
+            "If this admin email normally signs in with Google, your Gmail password will not work here. Click \"Continue with Google\" above, or send a password setup link below to create an email/password login."
+          );
+        } else {
+          setErrorHint(
+            "If you created your account with Google, click \"Continue with Google\" above—or use \"Send password setup link\" below to set a password for this email."
+          );
+        }
+      }
       return;
     }
 
@@ -39,9 +65,31 @@ export default function LoginForm() {
     router.refresh();
   }
 
+  async function handleQuickReset() {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      setError("Enter your email address first so we can send a setup/reset link.");
+      return;
+    }
+    setResetLoading(true);
+    setResetNotice("");
+    try {
+      await sendPasswordReset(cleanEmail);
+      setResetNotice(
+        `If an account exists for ${cleanEmail}, a password setup/reset link has been sent. Check your inbox and spam folder.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send password reset email.");
+    } finally {
+      setResetLoading(false);
+    }
+  }
+
   async function handleGoogleLogin() {
     setGoogleLoading(true);
     setError("");
+    setErrorHint("");
+    setResetNotice("");
 
     const result = await loginWithGoogle();
     setGoogleLoading(false);
@@ -74,7 +122,7 @@ export default function LoginForm() {
         type="button"
         onClick={handleGoogleLogin}
         disabled={googleLoading || loading}
-        className="w-full mb-5 border border-gray-200 hover:border-gray-300 bg-white hover:bg-gray-50 text-gray-800 py-3 rounded-xl font-bold text-sm transition flex items-center justify-center gap-2.5 disabled:opacity-60"
+        className="w-full mb-5 border border-gray-200 hover:border-gray-300 bg-white hover:bg-gray-50 text-gray-800 py-3 rounded-xl font-bold text-sm transition flex items-center justify-center gap-2.5 disabled:opacity-60 cursor-pointer"
       >
         <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -118,6 +166,7 @@ export default function LoginForm() {
             <input
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 focus:border-red-500 outline-none text-gray-900"
@@ -136,26 +185,54 @@ export default function LoginForm() {
               className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
             />
             <input
-              type="password"
+              type={showPassword ? "text" : "password"}
               required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full border border-gray-200 rounded-xl pl-11 pr-4 py-3 focus:border-red-500 outline-none text-gray-900"
+              className="w-full border border-gray-200 rounded-xl pl-11 pr-11 py-3 focus:border-red-500 outline-none text-gray-900"
               placeholder="********"
             />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1 cursor-pointer"
+            >
+              {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+            </button>
           </div>
         </div>
 
         {error && (
-          <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-red-600 text-sm">
-            {error}
+          <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-red-700 text-sm space-y-2">
+            <p className="font-semibold">{error}</p>
+            {errorHint && (
+              <p className="text-xs text-red-600 leading-relaxed">{errorHint}</p>
+            )}
+            {errorHint && (
+              <button
+                type="button"
+                onClick={handleQuickReset}
+                disabled={resetLoading}
+                className="text-xs font-bold text-red-700 underline hover:text-red-900 disabled:opacity-60 cursor-pointer"
+              >
+                {resetLoading ? "Sending link..." : "Send password setup / reset link"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {resetNotice && (
+          <div className="rounded-xl bg-green-50 border border-green-200 px-3.5 py-2.5 text-green-700 text-xs font-medium leading-relaxed">
+            {resetNotice}
           </div>
         )}
 
         <button
           type="submit"
           disabled={loading || googleLoading}
-          className="w-full bg-red-500 hover:bg-red-600 text-white py-3 rounded-xl font-bold transition flex justify-center items-center gap-2 disabled:opacity-60"
+          className="w-full bg-red-500 hover:bg-red-600 text-white py-3 rounded-xl font-bold transition flex justify-center items-center gap-2 disabled:opacity-60 cursor-pointer"
         >
           {loading ? (
             "Signing In..."
