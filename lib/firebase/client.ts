@@ -150,7 +150,12 @@ export function getReadableFirebaseError(err: unknown, fallback = "Something wen
     return "This password reset link is invalid or has expired. Please request a new one.";
   }
   if (raw.includes("permission-denied") || raw.includes("Missing or insufficient permissions")) {
-    return "Access denied or email verification required. Please verify your email or check permissions.";
+    if (auth.currentUser && !auth.currentUser.emailVerified) {
+      return "Please verify your email address before performing this action.";
+    }
+    return fallback !== "Something went wrong."
+      ? fallback
+      : "Permission denied by Firestore rules. Check your admin role or deploy the latest firestore.rules.";
   }
   return fallback;
 }
